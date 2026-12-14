@@ -1,0 +1,12 @@
+.env
+__pycache__/
+*.py[cod]
+entrada_notas/
+processadas/
+erros_revisao/
+modelos_carimbo/
+saida/*.db
+saida/*.db-shm
+saida/*.db-wal
+saida/*.xlsx
+saida/*.log

@@ -1,0 +1,1584 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutomaNota — Leitor de Notas Fiscais</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --primary-soft: #eff6ff;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --rev-bg: #fef3c7;
+      --rev-text: #92400e;
+      --err-bg: #fee2e2;
+      --err-text: #991b1b;
+      --shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #fff;
+      padding: 18px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.18);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+    }
+    .dot.off { background: #ef4444; }
+
+    .container {
+      max-width: 1320px;
+      margin: 24px auto;
+      padding: 0 20px 48px;
+      display: grid;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 22px;
+    }
+
+    .card-title {
+      margin: 0 0 14px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Dropzone */
+    .dropzone {
+      border: 2px dashed #93c5fd;
+      background: linear-gradient(180deg, #f8fbff 0%, #eff6ff 100%);
+      border-radius: 14px;
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--primary);
+      background: #dbeafe;
+      transform: translateY(-1px);
+    }
+    .dropzone-icon {
+      font-size: 2.3rem;
+      margin-bottom: 8px;
+    }
+    .dropzone h2 {
+      margin: 0 0 6px;
+      font-size: 1.15rem;
+      color: #1e3a8a;
+    }
+    .dropzone p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .controls-row {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .options-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+
+    .category-options {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 0 0 16px;
+    }
+    .category-btn {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--text);
+      padding: 9px 16px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .category-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .options-group label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    select, input[type="text"], input[type="number"] {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.88rem;
+      font-family: inherit;
+      background: #fff;
+      color: var(--text);
+    }
+
+    .btn {
+      border: none;
+      border-radius: 9px;
+      padding: 10px 16px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: background 0.15s ease, opacity 0.15s ease;
+      text-decoration: none;
+    }
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-secondary { background: #e2e8f0; color: #0f172a; }
+    .btn-secondary:hover:not(:disabled) { background: #cbd5e1; }
+    .btn-success { background: #15803d; color: #fff; }
+    .btn-success:hover:not(:disabled) { background: #166534; }
+    .btn-outline {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      padding: 7px 12px;
+      font-size: 0.84rem;
+    }
+    .btn-outline:hover { background: rgba(255, 255, 255, 0.12); }
+
+    /* Fila de arquivos */
+    .queue-box {
+      margin-top: 16px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-2);
+      max-height: 210px;
+      overflow-y: auto;
+      display: none;
+    }
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.86rem;
+      gap: 10px;
+    }
+    .queue-item:last-child { border-bottom: none; }
+    .queue-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+    }
+    .queue-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+      color: var(--muted);
+    }
+    .remove-btn {
+      background: none;
+      border: none;
+      color: #dc2626;
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 1rem;
+      padding: 2px 6px;
+    }
+
+    /* Progresso */
+    .progress-card { display: none; }
+    .progress-bar-wrap {
+      width: 100%;
+      height: 12px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0 12px;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #2563eb, #0ea5e9);
+      transition: width 0.25s ease;
+    }
+    .log-feed {
+      max-height: 140px;
+      overflow-y: auto;
+      font-family: Consolas, monospace;
+      font-size: 0.8rem;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 10px 12px;
+      border-radius: 8px;
+    }
+
+    /* KPIs */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .kpi {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .kpi-label { font-size: 0.78rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+    .kpi-value { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
+
+    /* Tabela */
+    .results-card { display: none; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 14px 0;
+    }
+    .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    th {
+      background: #f1f5f9;
+      color: #334155;
+      text-align: left;
+      padding: 10px 12px;
+      font-weight: 700;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    tbody tr:hover { background: #f8fafc; cursor: pointer; }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .badge-OK { background: var(--ok-bg); color: var(--ok-text); }
+    .badge-REVISAR { background: var(--rev-bg); color: var(--rev-text); }
+    .badge-ERRO { background: var(--err-bg); color: var(--err-text); }
+
+    .text-right { text-align: right; font-variant-numeric: tabular-nums; }
+    .truncate { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Modal de Revisão */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff;
+      border-radius: 14px;
+      width: min(1150px, 100%);
+      height: min(88vh, 820px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
+    }
+    .modal-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      min-height: 0;
+    }
+    .preview-pane {
+      background: #1e293b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      padding: 10px;
+    }
+    .preview-pane iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: #fff;
+      border-radius: 6px;
+    }
+    .preview-pane img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+    .edit-pane {
+      padding: 18px 20px;
+      overflow-y: auto;
+      display: grid;
+      gap: 10px;
+      align-content: start;
+    }
+    .field-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .field label {
+      display: block;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .field input, .field textarea {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.86rem;
+      font-family: inherit;
+    }
+    .field.full { grid-column: 1 / -1; }
+
+    .alert-banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: none;
+    }
+    .alert-banner.show { display: block; }
+    .alert-warn { background: var(--rev-bg); color: var(--rev-text); }
+    .alert-err { background: var(--err-bg); color: var(--err-text); }
+
+    .history-list {
+      display: grid;
+      gap: 8px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .history-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.86rem;
+    }
+
+    @media (max-width: 860px) {
+      .modal-body { grid-template-columns: 1fr; }
+      .preview-pane { min-height: 260px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>AutomaNota</h1>
+      <p>Leitura, auditoria fiscal com IA e exportação automática para Excel</p>
+    </div>
+    <div class="header-actions">
+      <span id="apiPill" class="pill"><span id="apiDot" class="dot"></span><span id="apiText">Verificando API...</span></span>
+      <button class="btn btn-outline" id="toggleDbBtn" type="button">Banco Local (<span id="dbCountBadge">0</span>)</button>
+      <button class="btn btn-outline" id="toggleHistoryBtn" type="button">Histórico de Planilhas</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="globalAlert" class="alert-banner alert-err"></div>
+
+    <!-- Histórico recolhível -->
+    <section id="historyCard" class="card" style="display:none;">
+      <div class="card-title">
+        <span>Planilhas geradas em <code>saida/</code></span>
+        <button class="btn btn-secondary" type="button" onclick="carregarStatusInicial()">Atualizar</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </section>
+
+    <!-- Banco Local SQLite recolhível -->
+    <section id="dbCard" class="card" style="display:none;">
+      <div class="card-title">
+        <span>Banco Local Persistente (<code>saida/notas.db</code>)</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <a id="btnExportarBanco" class="btn btn-success" href="/api/banco/exportar" download>Exportar Banco (.xlsx)</a>
+        </div>
+      </div>
+      <div class="toolbar" style="margin-top:0;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; width:100%;">
+          <select id="dbStatusFilter">
+            <option value="TODOS">Todos os status</option>
+            <option value="OK">OK</option>
+            <option value="REVISAR">Revisar</option>
+            <option value="ERRO">Erro</option>
+          </select>
+          <select id="dbCategoryFilter" aria-label="Categoria">
+            <option value="TODOS">Todas as categorias</option>
+            <option value="comissao">Comissão</option>
+            <option value="adiantamento">Adiantamento</option>
+            <option value="diarias">Diárias</option>
+          </select>
+          <input id="dbCnpjVendedor" list="dbVendedoresList" type="text" placeholder="CNPJ Vendedor (Emitente)..." style="min-width:210px;" />
+          <datalist id="dbVendedoresList"></datalist>
+          <input id="dbCnpjComprador" list="dbCompradoresList" type="text" placeholder="CNPJ/CPF Comprador (Destinatário)..." style="min-width:225px;" />
+          <datalist id="dbCompradoresList"></datalist>
+          <input id="dbEmployeeFilter" type="text" placeholder="Nome do funcionário..." />
+          <input id="dbIssuerFilter" type="text" placeholder="Razão social do emissor..." />
+          <input id="dbDeliveryFilter" type="text" placeholder="Local de entrega..." />
+          <select id="dbStampFilter" aria-label="Carimbo"><option value="TODOS">Carimbo: todos</option><option value="SIM">Carimbo: sim</option><option value="NAO">Carimbo: não</option><option value="INCONCLUSIVO">Carimbo: inconclusivo</option></select>
+          <select id="dbSignatureFilter" aria-label="Assinatura"><option value="TODOS">Assinatura: todas</option><option value="SIM">Assinatura: sim</option><option value="NAO">Assinatura: não</option><option value="INCONCLUSIVO">Assinatura: inconclusiva</option></select>
+          <input id="dbSearchInput" type="text" placeholder="Busca geral (funcionário, município, chave...)" style="flex:1; min-width:220px;" />
+          <button class="btn btn-primary" type="button" onclick="carregarBancoLocal()">Filtrar</button>
+          <button class="btn btn-secondary" type="button" onclick="limparFiltrosBanco()">Limpar</button>
+        </div>
+      </div>
+      <div id="dbSummaryText" style="font-size:0.86rem; color:var(--muted); margin-bottom:10px;"></div>
+      <div class="table-wrap" style="max-height:340px; overflow-y:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Arquivo / Pág.</th>
+              <th>Data / Hora</th>
+              <th>CPF / Nome Motorista</th>
+              <th>Funcionário</th>
+              <th>Vendedor (CNPJ / Município)</th>
+              <th>Comprador (CNPJ/CPF)</th>
+              <th>Local da Entrega</th>
+              <th>Carimbo / Assinatura</th>
+              <th class="text-right">Valor Total</th>
+              <th>Chave</th>
+            </tr>
+          </thead>
+          <tbody id="dbTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Área principal de upload -->
+    <section class="card">
+      <div class="card-title">
+        <span>1. Escolha o tipo de prestação de contas e envie os documentos</span>
+        <div id="pastaControls" style="display:none; align-items:center; gap:8px; flex-wrap:wrap;">
+          <select id="selLimitePasta" title="Quantidade de notas da pasta para processar">
+            <option value="5">Testar 5 notas</option>
+            <option value="15">Processar 15 notas</option>
+            <option value="30">Processar 30 notas</option>
+            <option value="">Todas (<span id="countEntradaOpt">0</span>)</option>
+          </select>
+          <button class="btn btn-secondary" id="btnProcessarEntrada" type="button">
+            Processar pasta entrada_notas (<span id="countEntrada">0</span>)
+          </button>
+        </div>
+      </div>
+
+      <div class="category-options" role="group" aria-label="Tipo de prestação de contas">
+        <button class="category-btn active" data-category="comissao" type="button">Comissão</button>
+        <button class="category-btn" data-category="adiantamento" type="button">Adiantamento</button>
+        <button class="category-btn" data-category="diarias" type="button">Diárias</button>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
+        <label for="stampTemplateInput" style="font-weight:600;">Modelos de carimbo (opcional):</label>
+        <input id="stampTemplateInput" type="file" multiple accept=".png,.jpg,.jpeg,.webp" />
+        <button id="uploadStampTemplates" class="btn btn-secondary" type="button">Cadastrar modelos</button>
+        <span id="stampTemplateStatus" style="font-size:.84rem;color:var(--muted);">Nenhum modelo cadastrado.</span>
+      </div>
+
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <div class="dropzone-icon">📄</div>
+        <h2>Jogue suas notas fiscais aqui</h2>
+        <p>Arraste e solte arquivos <strong>PDF, PNG, JPG, JPEG ou WEBP</strong> ou clique para selecionar do computador</p>
+        <input id="fileInput" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" hidden />
+      </div>
+
+      <div id="queueBox" class="queue-box"></div>
+
+      <div class="controls-row">
+        <div class="options-group">
+          <label>
+            <input type="checkbox" id="chkMover" checked />
+            Mover notas para <code>processadas/</code> e <code>erros_revisao/</code> após gerar Excel
+          </label>
+          <label>
+            <input type="checkbox" id="chkFallback" checked />
+            Fallback automático entre modelos
+          </label>
+          <label>
+            Modelo inicial:
+            <select id="selModelo">
+              <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Recomendado)</option>
+              <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+              <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+            </select>
+          </label>
+          <label>
+            Leituras simultâneas:
+            <select id="selWorkers">
+              <option value="1" selected>1 (Free Tier - Seguro)</option>
+              <option value="2">2</option>
+              <option value="4">4 (Plano Pago)</option>
+              <option value="6">6 (Plano Pago)</option>
+            </select>
+          </label>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-secondary" id="btnLimpar" type="button" disabled>Limpar lista</button>
+          <button class="btn btn-primary" id="btnEnviar" type="button" disabled>Processar Notas com IA</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Progresso -->
+    <section id="progressCard" class="card progress-card">
+      <div class="card-title">
+        <span id="progressTitle">Processando notas com Gemini...</span>
+        <span id="progressCounter">0 / 0</span>
+      </div>
+      <div class="progress-bar-wrap">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+      <div id="logFeed" class="log-feed"></div>
+    </section>
+
+    <!-- Resultados -->
+    <section id="resultsCard" class="card results-card">
+      <div class="card-title">
+        <span>2. Resultado da Auditoria e Exportação</span>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="btnReprocessarErros" class="btn btn-secondary" type="button" style="display:none;">
+            Reprocessar somente ERRO
+          </button>
+          <a id="btnDownloadFiltrado" class="btn btn-secondary" href="#" download style="display:none;">
+            Baixar Filtradas (.xlsx)
+          </a>
+          <a id="btnDownloadExcel" class="btn btn-success" href="#" download>Baixar Planilha Excel (.xlsx)</a>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">Total</div><div class="kpi-value" id="kpiTotal">0</div></div>
+        <div class="kpi"><div class="kpi-label">Status OK</div><div class="kpi-value" style="color:#15803d" id="kpiOk">0</div></div>
+        <div class="kpi"><div class="kpi-label">Para Revisão</div><div class="kpi-value" style="color:#b45309" id="kpiRevisar">0</div></div>
+        <div class="kpi"><div class="kpi-label">Com Erro</div><div class="kpi-value" style="color:#b91c1c" id="kpiErro">0</div></div>
+        <div class="kpi"><div class="kpi-label">Soma Total</div><div class="kpi-value" id="kpiValor">R$ 0,00</div></div>
+        <div class="kpi"><div class="kpi-label">ISS / ICMS</div><div class="kpi-value" id="kpiImposto">R$ 0,00</div></div>
+      </div>
+
+      <div class="toolbar">
+        <div class="filter-pills">
+          <button class="filter-btn active" data-filter="TODOS" type="button">Todas</button>
+          <button class="filter-btn" data-filter="OK" type="button">OK</button>
+          <button class="filter-btn" data-filter="REVISAR" type="button">Revisar</button>
+          <button class="filter-btn" data-filter="ERRO" type="button">Erro</button>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; flex:1; justify-content:flex-end;">
+          <select id="filterCategoria" aria-label="Filtrar categoria">
+            <option value="TODOS">Todas as categorias</option>
+            <option value="comissao">Comissão</option>
+            <option value="adiantamento">Adiantamento</option>
+            <option value="diarias">Diárias</option>
+          </select>
+          <input id="filterCnpjVendedor" list="vendedoresList" type="text" placeholder="CNPJ ou razão social do emissor..." style="min-width:195px;" />
+          <datalist id="vendedoresList"></datalist>
+          <input id="filterCnpjComprador" list="compradoresList" type="text" placeholder="Filtrar CNPJ/CPF Comprador..." style="min-width:210px;" />
+          <datalist id="compradoresList"></datalist>
+          <input id="filterEmployee" type="text" placeholder="Nome do funcionário..." />
+          <input id="filterIssuer" type="text" placeholder="Razão social do emissor..." />
+          <input id="filterDelivery" type="text" placeholder="Local de entrega..." />
+          <select id="filterStamp" aria-label="Filtrar carimbo"><option value="TODOS">Carimbo: todos</option><option value="SIM">Carimbo: sim</option><option value="NAO">Carimbo: não</option><option value="INCONCLUSIVO">Carimbo: inconclusivo</option></select>
+          <select id="filterSignature" aria-label="Filtrar assinatura"><option value="TODOS">Assinatura: todas</option><option value="SIM">Assinatura: sim</option><option value="NAO">Assinatura: não</option><option value="INCONCLUSIVO">Assinatura: inconclusiva</option></select>
+          <select id="filterPaymentProof" aria-label="Filtrar comprovante de pagamento"><option value="TODOS">Comprovante: todos</option><option value="SIM">Comprovante: sim</option><option value="NAO">Comprovante: não</option><option value="INCONCLUSIVO">Comprovante: inconclusivo</option></select>
+          <input id="searchInput" type="text" placeholder="Busca geral (funcionário, município, chave...)" style="min-width:220px;" />
+          <button id="btnLimparFiltros" class="btn btn-secondary" type="button" style="padding:7px 12px;">Limpar</button>
+        </div>
+      </div>
+
+      <div id="filteredInfo" style="font-size:0.83rem; color:var(--muted); margin-bottom:8px;"></div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Arquivo / Pág.</th>
+              <th>Número</th>
+              <th>Data / Hora</th>
+              <th>CPF / Nome Motorista</th>
+              <th>Funcionário</th>
+              <th>Vendedor (CNPJ / Município)</th>
+              <th>Comprador (CNPJ/CPF)</th>
+              <th>Entrega</th>
+              <th>Carimbo</th>
+              <th>Assinatura</th>
+              <th>Comprovante / Valor</th>
+              <th>Boleto / Valor</th>
+              <th class="text-right">Valor Total</th>
+              <th>Chave</th>
+              <th>Alertas</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody"></tbody>
+        </table>
+      </div>
+      <p style="margin:10px 0 0; font-size:0.82rem; color:var(--muted);">
+        Dica: clique em qualquer linha da tabela para visualizar o documento original e corrigir os campos manualmente.
+      </p>
+    </section>
+  </main>
+
+  <!-- Modal de Inspeção / Edição -->
+  <div id="editModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <strong id="modalTitle">Inspecionar Nota</strong>
+          <span id="modalStatusBadge" class="badge" style="margin-left:8px;"></span>
+        </div>
+        <button class="btn btn-secondary" type="button" onclick="fecharModal()">Fechar</button>
+      </div>
+      <div class="modal-body">
+        <div id="previewPane" class="preview-pane"></div>
+        <form id="editForm" class="edit-pane">
+          <div id="modalAlertBox" class="alert-banner alert-warn"></div>
+          <div class="field-grid" style="padding:8px;background:var(--surface-2);border-radius:8px;">
+            <div class="field"><label>Categoria</label><strong id="modalCategory">—</strong></div>
+            <div class="field"><label>Carimbo / assinatura / modelo</label><strong id="modalVisualChecks">—</strong></div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label>Tipo de Documento</label>
+              <input name="tipo_documento" />
+            </div>
+            <div class="field">
+              <label>Número da Nota</label>
+              <input name="numero_nota" />
+            </div>
+            <div class="field">
+              <label>Série</label>
+              <input name="serie" />
+            </div>
+            <div class="field">
+              <label>Data Emissão (DD/MM/AAAA)</label>
+              <input name="data_emissao" />
+            </div>
+            <div class="field">
+              <label>Hora Emissão (HH:MM)</label>
+              <input name="hora_emissao" />
+            </div>
+            <div class="field">
+              <label>CPF Motorista (completo ou parcial)</label>
+              <input name="cpf_motorista" />
+            </div>
+            <div class="field">
+              <label>Nome do Motorista</label>
+              <input name="nome_motorista" />
+            </div>
+            <div class="field">
+              <label>Nome do Funcionário / Servidor</label>
+              <input name="nome_funcionario" />
+            </div>
+            <div class="field">
+              <label>CNPJ Empresa</label>
+              <input name="cnpj_empresa" />
+            </div>
+            <div class="field">
+              <label>Município Empresa</label>
+              <input name="municipio_empresa" />
+            </div>
+            <div class="field">
+              <label>Local da Entrega</label>
+              <input name="local_entrega" />
+            </div>
+            <div class="field">
+              <label>Empresa / Emitente</label>
+              <input name="razao_social_emitente" />
+            </div>
+            <div class="field">
+              <label>CNPJ/CPF Destinatário</label>
+              <input name="cnpj_cpf_destinatario" />
+            </div>
+            <div class="field">
+              <label>Destinatário</label>
+              <input name="razao_social_destinatario" />
+            </div>
+            <div class="field">
+              <label>Valor Total (R$)</label>
+              <input name="valor_total" type="number" step="0.01" />
+            </div>
+            <div class="field">
+              <label>ISS / ICMS (R$)</label>
+              <input name="valor_iss_icms" type="number" step="0.01" />
+            </div>
+            <div class="field full">
+              <label>Chave de Acesso</label>
+              <input name="chave_acesso" />
+            </div>
+            <div class="field full">
+              <label>Descrição / Serviço</label>
+              <textarea name="descricao_resumida" rows="3"></textarea>
+            </div>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:8px;">
+            <button class="btn btn-primary" type="submit">Salvar e Reauditar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const EXT_PERMITIDAS = new Set([".pdf", ".png", ".jpg", ".jpeg", ".webp"]);
+    let filaArquivos = [];
+    let currentJobId = null;
+    let currentResults = [];
+    let currentFilter = "TODOS";
+    let currentCategory = "comissao";
+    let editingIndex = null;
+    let pollTimer = null;
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const queueBox = document.getElementById("queueBox");
+    const btnEnviar = document.getElementById("btnEnviar");
+    const btnLimpar = document.getElementById("btnLimpar");
+    const btnProcessarEntrada = document.getElementById("btnProcessarEntrada");
+    const pastaControls = document.getElementById("pastaControls");
+    const btnReprocessarErros = document.getElementById("btnReprocessarErros");
+
+    document.querySelectorAll(".category-btn").forEach(button => {
+      button.addEventListener("click", () => {
+        currentCategory = button.dataset.category;
+        document.querySelectorAll(".category-btn").forEach(item =>
+          item.classList.toggle("active", item === button)
+        );
+      });
+    });
+
+    document.getElementById("uploadStampTemplates").addEventListener("click", async () => {
+      const input = document.getElementById("stampTemplateInput");
+      if (!input.files.length) {
+        mostrarErroGlobal("Selecione ao menos uma imagem de referência do carimbo.");
+        return;
+      }
+      const data = new FormData();
+      Array.from(input.files).forEach(file => data.append("modelos", file));
+      try {
+        const response = await fetch("/api/modelos-carimbo", { method: "POST", body: data });
+        const result = await response.json();
+        if (!response.ok) {
+          mostrarErroGlobal(result.erro || "Não foi possível cadastrar os modelos de carimbo.");
+          return;
+        }
+        input.value = "";
+        mostrarErroGlobal("");
+        carregarStatusInicial();
+      } catch (err) {
+        mostrarErroGlobal("Erro de comunicação ao cadastrar os modelos de carimbo.");
+      }
+    });
+
+    function fmtMoeda(v) {
+      if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+      return Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    }
+
+    function esc(str) {
+      return String(str ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function mostrarErroGlobal(msg) {
+      const el = document.getElementById("globalAlert");
+      if (!msg) {
+        el.classList.remove("show");
+        el.textContent = "";
+        return;
+      }
+      el.textContent = msg;
+      el.classList.add("show");
+    }
+
+    async function carregarStatusInicial() {
+      try {
+        const res = await fetch("/api/status-inicial");
+        const data = await res.json();
+        const dot = document.getElementById("apiDot");
+        const txt = document.getElementById("apiText");
+
+        if (data.api_configurada) {
+          dot.classList.remove("off");
+          txt.textContent = `API pronta (${data.modelo})`;
+        } else {
+          dot.classList.add("off");
+          txt.textContent = "GEMINI_API_KEY ausente no .env";
+          mostrarErroGlobal("Configure GEMINI_API_KEY no arquivo .env antes de processar notas.");
+        }
+
+        const qtdEntrada = (data.entrada_notas || []).length;
+        document.getElementById("countEntrada").textContent = qtdEntrada;
+        const optTodas = document.querySelector('#selLimitePasta option[value=""]');
+        if (optTodas) optTodas.textContent = `Todas (${qtdEntrada})`;
+        pastaControls.style.display = qtdEntrada > 0 ? "flex" : "none";
+        const modelos = data.modelos_carimbo || [];
+        document.getElementById("stampTemplateStatus").textContent = modelos.length
+          ? `${modelos.length} modelo(s): ${modelos.map(m => m.nome).join(", ")}`
+          : "Nenhum modelo cadastrado.";
+
+        const dbTotal = data.banco_resumo ? (data.banco_resumo.total ?? 0) : 0;
+        document.getElementById("dbCountBadge").textContent = dbTotal;
+
+        const historyList = document.getElementById("historyList");
+        if (!data.planilhas || data.planilhas.length === 0) {
+          historyList.innerHTML = `<p style="margin:0;color:var(--muted);font-size:0.86rem;">Nenhuma planilha gerada ainda.</p>`;
+        } else {
+          historyList.innerHTML = data.planilhas.map(p => `
+            <div class="history-item">
+              <span><strong>${esc(p.nome)}</strong> (${p.tamanho_kb} KB)</span>
+              <a class="btn btn-secondary" href="/api/planilhas/${encodeURIComponent(p.nome)}" download>Baixar</a>
+            </div>
+          `).join("");
+        }
+      } catch (err) {
+        mostrarErroGlobal("Erro ao conectar ao servidor local.");
+      }
+    }
+
+    document.getElementById("toggleHistoryBtn").addEventListener("click", () => {
+      const card = document.getElementById("historyCard");
+      card.style.display = card.style.display === "none" ? "block" : "none";
+    });
+
+    async function carregarBancoLocal() {
+      const status = document.getElementById("dbStatusFilter").value;
+      const cnpjVendedor = document.getElementById("dbCnpjVendedor").value.trim();
+      const cnpjComprador = document.getElementById("dbCnpjComprador").value.trim();
+      const busca = document.getElementById("dbSearchInput").value.trim();
+
+      const qs = new URLSearchParams({
+        status,
+        busca,
+        cnpj_vendedor: cnpjVendedor,
+        cnpj_comprador: cnpjComprador,
+        categoria: document.getElementById("dbCategoryFilter").value,
+        nome_funcionario: document.getElementById("dbEmployeeFilter").value.trim(),
+        razao_social_emitente: document.getElementById("dbIssuerFilter").value.trim(),
+        local_entrega: document.getElementById("dbDeliveryFilter").value.trim(),
+        carimbo_detectado: document.getElementById("dbStampFilter").value,
+        assinatura_detectada: document.getElementById("dbSignatureFilter").value,
+      });
+
+      const res = await fetch(`/api/banco/notas?${qs.toString()}`);
+      const data = await res.json();
+      const notas = data.notas || [];
+      const resumo = data.resumo || {};
+      const cnpjs = data.cnpjs || {};
+
+      document.getElementById("dbVendedoresList").innerHTML = (cnpjs.vendedores || [])
+        .map(v => `<option value="${esc(v.cnpj)}">${esc(v.nome)}</option>`)
+        .join("");
+      document.getElementById("dbCompradoresList").innerHTML = (cnpjs.compradores || [])
+        .map(c => `<option value="${esc(c.cnpj)}">${esc(c.nome)}</option>`)
+        .join("");
+
+      document.getElementById("btnExportarBanco").href = `/api/banco/exportar?${qs.toString()}`;
+      document.getElementById("dbSummaryText").textContent =
+        `Exibindo ${notas.length} de ${resumo.total ?? notas.length} nota(s) no filtro (OK: ${resumo.ok ?? 0}, Revisar: ${resumo.revisar ?? 0}, Erro: ${resumo.erro ?? 0}) — Soma: ${fmtMoeda(resumo.valor_total ?? 0)}`;
+
+      const tbody = document.getElementById("dbTableBody");
+      if (!notas.length) {
+        tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:18px;">Nenhum registro encontrado no banco local para este filtro.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = notas.map(n => {
+        const pag = n.paginas_ref ? ` (pág. ${esc(n.paginas_ref)})` : "";
+        const mot = [n.cpf_motorista, n.nome_motorista].filter(Boolean).join(" — ") || "—";
+        const vend = [n.cnpj_empresa, n.municipio_empresa || n.razao_social_emitente].filter(Boolean).join(" • ") || "—";
+        const comp = [n.cnpj_cpf_destinatario, n.razao_social_destinatario].filter(Boolean).join(" • ") || "—";
+        const dtHr = [n.data_emissao, n.hora_emissao].filter(Boolean).join(" ") || "—";
+        const visual = `Carimbo: ${n.carimbo_detectado === 1 ? "sim" : n.carimbo_detectado === 0 ? "não" : "?"} • Assinatura: ${n.assinatura_detectada === 1 ? "sim" : n.assinatura_detectada === 0 ? "não" : "?"}`;
+        return `
+          <tr>
+            <td><span class="badge badge-${esc(n.status)}">${esc(n.status)}</span></td>
+            <td class="truncate" title="${esc(n.arquivo + pag)}">${esc(n.arquivo)}${pag}</td>
+            <td>${esc(dtHr)}</td>
+            <td class="truncate" title="${esc(mot)}">${esc(mot)}</td>
+            <td class="truncate">${esc(n.nome_funcionario || "—")}</td>
+            <td class="truncate" title="${esc(vend)}">${esc(vend)}</td>
+            <td class="truncate" title="${esc(comp)}">${esc(comp)}</td>
+            <td class="truncate" title="${esc(n.local_entrega)}">${esc(n.local_entrega || "—")}</td>
+            <td class="truncate">${esc(visual)}</td>
+            <td class="text-right">${fmtMoeda(n.valor_total)}</td>
+            <td class="truncate" style="max-width:150px;" title="${esc(n.chave_acesso)}">${esc(n.chave_acesso || "—")}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+    window.carregarBancoLocal = carregarBancoLocal;
+
+    window.limparFiltrosBanco = function() {
+      document.getElementById("dbStatusFilter").value = "TODOS";
+      document.getElementById("dbCnpjVendedor").value = "";
+      document.getElementById("dbCnpjComprador").value = "";
+      document.getElementById("dbSearchInput").value = "";
+      document.getElementById("dbCategoryFilter").value = "TODOS";
+      document.getElementById("dbEmployeeFilter").value = "";
+      document.getElementById("dbIssuerFilter").value = "";
+      document.getElementById("dbDeliveryFilter").value = "";
+      document.getElementById("dbStampFilter").value = "TODOS";
+      document.getElementById("dbSignatureFilter").value = "TODOS";
+      carregarBancoLocal();
+    };
+
+    document.getElementById("toggleDbBtn").addEventListener("click", () => {
+      const card = document.getElementById("dbCard");
+      const abrir = card.style.display === "none";
+      card.style.display = abrir ? "block" : "none";
+      if (abrir) carregarBancoLocal();
+    });
+    ["dbSearchInput", "dbCnpjVendedor", "dbCnpjComprador", "dbEmployeeFilter", "dbIssuerFilter", "dbDeliveryFilter"].forEach(id => {
+      document.getElementById(id).addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); carregarBancoLocal(); }
+      });
+    });
+    document.getElementById("dbStatusFilter").addEventListener("change", carregarBancoLocal);
+    ["dbCategoryFilter", "dbStampFilter", "dbSignatureFilter"].forEach(id => {
+      document.getElementById(id).addEventListener("change", carregarBancoLocal);
+    });
+
+    function adicionarArquivos(files) {
+      mostrarErroGlobal("");
+      const invalidos = [];
+      for (const f of files) {
+        const idxPonto = f.name.lastIndexOf(".");
+        const ext = idxPonto >= 0 ? f.name.slice(idxPonto).toLowerCase() : "";
+        if (!EXT_PERMITIDAS.has(ext)) {
+          invalidos.push(f.name);
+          continue;
+        }
+        const jaExiste = filaArquivos.some(item => item.name === f.name && item.size === f.size);
+        if (!jaExiste) filaArquivos.push(f);
+      }
+      if (invalidos.length) {
+        mostrarErroGlobal(`Formato não suportado ignorado: ${invalidos.join(", ")}`);
+      }
+      renderFila();
+    }
+
+    function renderFila() {
+      if (filaArquivos.length === 0) {
+        queueBox.style.display = "none";
+        queueBox.innerHTML = "";
+        btnEnviar.disabled = true;
+        btnLimpar.disabled = true;
+        return;
+      }
+      queueBox.style.display = "block";
+      btnEnviar.disabled = false;
+      btnLimpar.disabled = false;
+      queueBox.innerHTML = filaArquivos.map((f, i) => `
+        <div class="queue-item">
+          <span class="queue-name">${esc(f.name)}</span>
+          <span class="queue-meta">
+            <span>${(f.size / 1024).toFixed(1)} KB</span>
+            <button class="remove-btn" type="button" onclick="removerDaFila(${i})" title="Remover">✕</button>
+          </span>
+        </div>
+      `).join("");
+    }
+
+    window.removerDaFila = function(idx) {
+      filaArquivos.splice(idx, 1);
+      renderFila();
+    };
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    fileInput.addEventListener("change", (e) => {
+      adicionarArquivos(e.target.files);
+      fileInput.value = "";
+    });
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      adicionarArquivos(e.dataTransfer.files);
+    });
+
+    btnLimpar.addEventListener("click", () => {
+      filaArquivos = [];
+      renderFila();
+    });
+
+    btnEnviar.addEventListener("click", async () => {
+      if (!filaArquivos.length) return;
+      mostrarErroGlobal("");
+      const formData = new FormData();
+      filaArquivos.forEach(f => formData.append("arquivos", f));
+      formData.append("mover_arquivos", document.getElementById("chkMover").checked ? "true" : "false");
+      formData.append("usar_fallback", document.getElementById("chkFallback").checked ? "true" : "false");
+      formData.append("modelo", document.getElementById("selModelo").value);
+      formData.append("max_workers", document.getElementById("selWorkers").value);
+      formData.append("categoria", currentCategory);
+
+      btnEnviar.disabled = true;
+      btnProcessarEntrada.disabled = true;
+      try {
+        const res = await fetch("/api/processar-upload", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) {
+          mostrarErroGlobal(data.erro || "Falha ao enviar notas.");
+          btnEnviar.disabled = false;
+          btnProcessarEntrada.disabled = false;
+          return;
+        }
+        filaArquivos = [];
+        renderFila();
+        iniciarPolling(data.job_id, data.total);
+      } catch (err) {
+        mostrarErroGlobal("Erro de comunicação ao enviar arquivos.");
+        btnEnviar.disabled = false;
+        btnProcessarEntrada.disabled = false;
+      }
+    });
+
+    btnProcessarEntrada.addEventListener("click", async () => {
+      mostrarErroGlobal("");
+      btnEnviar.disabled = true;
+      btnProcessarEntrada.disabled = true;
+      try {
+        const limiteVal = document.getElementById("selLimitePasta").value;
+        const res = await fetch("/api/processar-pasta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mover_arquivos: document.getElementById("chkMover").checked,
+            usar_fallback: document.getElementById("chkFallback").checked,
+            modelo: document.getElementById("selModelo").value,
+            max_workers: Number(document.getElementById("selWorkers").value),
+            categoria: currentCategory,
+            limite: limiteVal ? Number(limiteVal) : null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          mostrarErroGlobal(data.erro || "Falha ao processar pasta.");
+          btnEnviar.disabled = filaArquivos.length === 0;
+          btnProcessarEntrada.disabled = false;
+          return;
+        }
+        iniciarPolling(data.job_id, data.total);
+      } catch (err) {
+        mostrarErroGlobal("Erro de comunicação ao iniciar processamento da pasta.");
+        btnProcessarEntrada.disabled = false;
+      }
+    });
+
+    function iniciarPolling(jobId, total) {
+      currentJobId = jobId;
+      if (pollTimer) clearInterval(pollTimer);
+
+      const progressCard = document.getElementById("progressCard");
+      const resultsCard = document.getElementById("resultsCard");
+      progressCard.style.display = "block";
+      resultsCard.style.display = "none";
+      document.getElementById("progressBar").style.width = "0%";
+      document.getElementById("progressCounter").textContent = `0 / ${total}`;
+      document.getElementById("progressTitle").textContent = "Processando notas com Gemini...";
+      document.getElementById("logFeed").innerHTML = "<div>Iniciando leitura das notas fiscais...</div>";
+
+      pollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/jobs/${jobId}`);
+          const job = await res.json();
+          const pct = job.total ? Math.round((job.processados / job.total) * 100) : 0;
+          document.getElementById("progressBar").style.width = `${pct}%`;
+          document.getElementById("progressCounter").textContent = `${job.processados} / ${job.total} (${pct}%)`;
+
+          if (job.eventos && job.eventos.length) {
+            const feed = document.getElementById("logFeed");
+            feed.innerHTML = job.eventos.map(ev =>
+              `<div>[${esc(ev.status)}] ${esc(ev.arquivo)}${ev.alertas ? " — " + esc(ev.alertas) : ""}</div>`
+            ).join("");
+            feed.scrollTop = feed.scrollHeight;
+          }
+
+          if (job.status === "done") {
+            clearInterval(pollTimer);
+            document.getElementById("progressTitle").textContent = "Processamento concluído!";
+            currentResults = job.resultados || [];
+            atualizarKPIs(job.resumo);
+            const dl = document.getElementById("btnDownloadExcel");
+            dl.href = `/api/planilhas/${encodeURIComponent(job.excel_nome)}`;
+            resultsCard.style.display = "block";
+            renderTabela();
+            btnEnviar.disabled = filaArquivos.length === 0;
+            btnProcessarEntrada.disabled = false;
+            carregarStatusInicial();
+          } else if (job.status === "error") {
+            clearInterval(pollTimer);
+            document.getElementById("progressTitle").textContent = "Erro no processamento";
+            mostrarErroGlobal(job.erro || "Erro desconhecido durante o processamento.");
+            btnEnviar.disabled = filaArquivos.length === 0;
+            btnProcessarEntrada.disabled = false;
+          }
+        } catch (err) {
+          // Mantém polling em caso de falha momentânea
+        }
+      }, 650);
+    }
+
+    function atualizarKPIs(resumo) {
+      document.getElementById("kpiTotal").textContent = resumo.total ?? 0;
+      document.getElementById("kpiOk").textContent = resumo.ok ?? 0;
+      document.getElementById("kpiRevisar").textContent = resumo.revisar ?? 0;
+      document.getElementById("kpiErro").textContent = resumo.erro ?? 0;
+      btnReprocessarErros.style.display = (resumo.erro ?? 0) > 0 ? "inline-flex" : "none";
+      document.getElementById("kpiValor").textContent = fmtMoeda(resumo.valor_total ?? 0);
+      document.getElementById("kpiImposto").textContent = fmtMoeda(resumo.valor_impostos ?? 0);
+    }
+
+    function atualizarSugestoesCnpjs() {
+      const vendMap = new Map();
+      const compMap = new Map();
+      for (const r of currentResults) {
+        const cv = r.cnpj_empresa || r.cnpj_emitente;
+        if (cv && !vendMap.has(cv)) vendMap.set(cv, r.razao_social_emitente || "");
+        const cc = r.cnpj_cpf_destinatario;
+        if (cc && !compMap.has(cc)) compMap.set(cc, r.razao_social_destinatario || "");
+      }
+      document.getElementById("vendedoresList").innerHTML = Array.from(vendMap.entries())
+        .map(([cnpj, nome]) => `<option value="${esc(cnpj)}">${esc(nome)}</option>`)
+        .join("");
+      document.getElementById("compradoresList").innerHTML = Array.from(compMap.entries())
+        .map(([cnpj, nome]) => `<option value="${esc(cnpj)}">${esc(nome)}</option>`)
+        .join("");
+    }
+
+    function apenasDigitos(v) {
+      return String(v || "").replace(/\D/g, "");
+    }
+
+    function renderTabela() {
+      atualizarSugestoesCnpjs();
+      const termo = document.getElementById("searchInput").value.trim().toLowerCase();
+      const vendFiltro = document.getElementById("filterCnpjVendedor").value.trim().toLowerCase();
+      const vendDig = apenasDigitos(vendFiltro);
+      const compFiltro = document.getElementById("filterCnpjComprador").value.trim().toLowerCase();
+      const compDig = apenasDigitos(compFiltro);
+      const categoria = document.getElementById("filterCategoria").value;
+      const nomeFuncionario = document.getElementById("filterEmployee").value.trim().toLowerCase();
+      const razaoSocial = document.getElementById("filterIssuer").value.trim().toLowerCase();
+      const localEntrega = document.getElementById("filterDelivery").value.trim().toLowerCase();
+      const filtroCarimbo = document.getElementById("filterStamp").value;
+      const filtroAssinatura = document.getElementById("filterSignature").value;
+      const filtroComprovante = document.getElementById("filterPaymentProof").value;
+      const tbody = document.getElementById("resultsBody");
+
+      const linhas = currentResults
+        .map((r, idx) => ({ r, idx }))
+        .filter(({ r }) => currentFilter === "TODOS" || r.status === currentFilter)
+        .filter(({ r }) => categoria === "TODOS" || r.categoria === categoria)
+        .filter(({ r }) => {
+          if (!vendFiltro) return true;
+          const cnpjV = apenasDigitos(r.cnpj_empresa || r.cnpj_emitente);
+          const nomeV = String(r.razao_social_emitente || "").toLowerCase();
+          return vendDig ? cnpjV.includes(vendDig) : (nomeV.includes(vendFiltro) || String(r.cnpj_empresa || "").toLowerCase().includes(vendFiltro));
+        })
+        .filter(({ r }) => {
+          if (!compFiltro) return true;
+          const cnpjC = apenasDigitos(r.cnpj_cpf_destinatario);
+          const nomeC = String(r.razao_social_destinatario || "").toLowerCase();
+          return compDig ? cnpjC.includes(compDig) : (nomeC.includes(compFiltro) || String(r.cnpj_cpf_destinatario || "").toLowerCase().includes(compFiltro));
+        })
+        .filter(({ r }) => {
+          if (nomeFuncionario && !String(r.nome_funcionario || "").toLowerCase().includes(nomeFuncionario)) return false;
+          if (razaoSocial && !String(r.razao_social_emitente || "").toLowerCase().includes(razaoSocial)) return false;
+          if (localEntrega && !String(r.local_entrega || "").toLowerCase().includes(localEntrega)) return false;
+          const carimbo = r.carimbo_detectado;
+          if (filtroCarimbo === "SIM" && carimbo !== true) return false;
+          if (filtroCarimbo === "NAO" && carimbo !== false) return false;
+          if (filtroCarimbo === "INCONCLUSIVO" && carimbo !== null && carimbo !== undefined) return false;
+          const assinatura = r.assinatura_detectada;
+          if (filtroAssinatura === "SIM" && assinatura !== true) return false;
+          if (filtroAssinatura === "NAO" && assinatura !== false) return false;
+          if (filtroAssinatura === "INCONCLUSIVO" && assinatura !== null && assinatura !== undefined) return false;
+          const comprovante = r.comprovante_pagamento_detectado;
+          if (filtroComprovante === "SIM" && comprovante !== true && comprovante !== 1) return false;
+          if (filtroComprovante === "NAO" && comprovante !== false && comprovante !== 0) return false;
+          if (filtroComprovante === "INCONCLUSIVO" && comprovante !== null && comprovante !== undefined) return false;
+          if (!termo) return true;
+          const texto = [
+            r.arquivo, r.paginas_ref, r.razao_social_emitente, r.numero_nota,
+            r.cnpj_empresa, r.cnpj_emitente, r.municipio_empresa,
+            r.cnpj_cpf_destinatario, r.razao_social_destinatario,
+            r.cpf_motorista, r.nome_motorista, r.nome_funcionario, r.local_entrega,
+            r.categoria, r.chave_acesso, r.descricao_resumida, r.alertas_auditoria
+          ].join(" ").toLowerCase();
+          return texto.includes(termo);
+        });
+
+      const temFiltroAtivo = currentFilter !== "TODOS" || categoria !== "TODOS" || termo || vendFiltro || compFiltro ||
+        nomeFuncionario || razaoSocial || localEntrega || filtroCarimbo !== "TODOS" || filtroAssinatura !== "TODOS" ||
+        filtroComprovante !== "TODOS";
+      const btnFiltrado = document.getElementById("btnDownloadFiltrado");
+      if (temFiltroAtivo && currentJobId && linhas.length > 0) {
+        const qs = new URLSearchParams({
+          status: currentFilter,
+          busca: termo,
+          cnpj_vendedor: vendFiltro,
+          cnpj_comprador: compFiltro,
+          categoria,
+          nome_funcionario: nomeFuncionario,
+          razao_social_emitente: razaoSocial,
+          local_entrega: localEntrega,
+          carimbo_detectado: filtroCarimbo,
+          assinatura_detectada: filtroAssinatura,
+          comprovante_pagamento_detectado: filtroComprovante,
+        });
+        btnFiltrado.href = `/api/jobs/${currentJobId}/exportar?${qs.toString()}`;
+        btnFiltrado.style.display = "inline-flex";
+      } else {
+        btnFiltrado.style.display = "none";
+      }
+
+      const somaFiltrada = linhas.reduce((acc, { r }) => acc + (Number(r.valor_total) || 0), 0);
+      document.getElementById("filteredInfo").textContent = temFiltroAtivo
+        ? `Exibindo ${linhas.length} de ${currentResults.length} nota(s) filtrada(s) — Soma filtrada: ${fmtMoeda(somaFiltrada)}`
+        : "";
+
+      if (linhas.length === 0) {
+        tbody.innerHTML = `        <tr><td colspan="16" style="text-align:center;color:var(--muted);padding:24px;">Nenhuma nota encontrada para os filtros atuais.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = linhas.map(({ r, idx }) => {
+        const pag = r.paginas_ref ? ` (pág. ${esc(r.paginas_ref)})` : "";
+        const dtHr = [r.data_emissao, r.hora_emissao].filter(Boolean).join(" ") || "—";
+        const mot = [r.cpf_motorista, r.nome_motorista].filter(Boolean).join(" — ") || "—";
+        const vend = [r.cnpj_empresa || r.cnpj_emitente, r.municipio_empresa || r.razao_social_emitente].filter(Boolean).join(" • ") || "—";
+        const comp = [r.cnpj_cpf_destinatario, r.razao_social_destinatario].filter(Boolean).join(" • ") || "—";
+        const statusCarimbo = r.carimbo_detectado === true ? "Sim" : r.carimbo_detectado === false ? "Não" : "Inconclusivo";
+        const statusAssinatura = r.assinatura_detectada === true ? "Sim" : r.assinatura_detectada === false ? "Não" : "Inconclusiva";
+        const statusComprovante = r.comprovante_pagamento_detectado === true || r.comprovante_pagamento_detectado === 1
+          ? "Sim" : r.comprovante_pagamento_detectado === false || r.comprovante_pagamento_detectado === 0 ? "Não" : "Inconclusivo";
+        const statusBoleto = r.boleto_detectado === true || r.boleto_detectado === 1
+          ? "Sim" : r.boleto_detectado === false || r.boleto_detectado === 0 ? "Não" : "Inconclusivo";
+        const detalheComprovante = statusComprovante !== "Sim" ? statusComprovante
+          : `Sim — ${r.valor_comprovante_pagamento != null ? fmtMoeda(r.valor_comprovante_pagamento) : "valor não identificado"} — ${
+            r.comprovante_valor_compativel === true ? "confere" :
+            r.comprovante_valor_compativel === false ? "diverge" : "não comparável"
+          }`;
+        const detalheBoleto = statusBoleto !== "Sim" ? statusBoleto
+          : `Sim — ${r.valor_boleto != null ? fmtMoeda(r.valor_boleto) : "valor não identificado"} — ${
+            r.boleto_valor_compativel === true ? "confere" :
+            r.boleto_valor_compativel === false ? "diverge" : "não comparável"
+          }`;
+        return `
+          <tr onclick="abrirModal(${idx})">
+            <td><span class="badge badge-${esc(r.status)}">${esc(r.status)}</span></td>
+            <td class="truncate" title="${esc(r.arquivo + pag)}">${esc(r.arquivo)}${pag}</td>
+            <td>${esc(r.numero_nota || "—")}</td>
+            <td>${esc(dtHr)}</td>
+            <td class="truncate" title="${esc(mot)}">${esc(mot)}</td>
+            <td class="truncate" title="${esc(r.nome_funcionario)}">${esc(r.nome_funcionario || "—")}</td>
+            <td class="truncate" title="${esc(vend)}">${esc(vend)}</td>
+            <td class="truncate" title="${esc(comp)}">${esc(comp)}</td>
+            <td class="truncate" title="${esc(r.local_entrega)}">${esc(r.local_entrega || "—")}</td>
+            <td>${esc(statusCarimbo)}</td>
+            <td>${esc(statusAssinatura)}</td>
+            <td>${esc(detalheComprovante)}</td>
+            <td>${esc(detalheBoleto)}</td>
+            <td class="text-right">${fmtMoeda(r.valor_total)}</td>
+            <td class="truncate" style="max-width:140px;" title="${esc(r.chave_acesso)}">${esc(r.chave_acesso || "—")}</td>
+            <td class="truncate" title="${esc(r.alertas_auditoria)}">${esc(r.alertas_auditoria || "—")}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    document.querySelectorAll(".filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentFilter = btn.dataset.filter;
+        renderTabela();
+      });
+    });
+    ["searchInput", "filterCnpjVendedor", "filterCnpjComprador", "filterEmployee", "filterIssuer", "filterDelivery"].forEach(id => {
+      document.getElementById(id).addEventListener("input", renderTabela);
+    });
+    ["filterCategoria", "filterStamp", "filterSignature", "filterPaymentProof"].forEach(id => {
+      document.getElementById(id).addEventListener("change", renderTabela);
+    });
+    document.getElementById("btnLimparFiltros").addEventListener("click", () => {
+      currentFilter = "TODOS";
+      document.querySelectorAll(".filter-btn").forEach(b => b.classList.toggle("active", b.dataset.filter === "TODOS"));
+      document.getElementById("filterCnpjVendedor").value = "";
+      document.getElementById("filterCnpjComprador").value = "";
+      document.getElementById("searchInput").value = "";
+      document.getElementById("filterCategoria").value = "TODOS";
+      document.getElementById("filterEmployee").value = "";
+      document.getElementById("filterIssuer").value = "";
+      document.getElementById("filterDelivery").value = "";
+      document.getElementById("filterStamp").value = "TODOS";
+      document.getElementById("filterSignature").value = "TODOS";
+      document.getElementById("filterPaymentProof").value = "TODOS";
+      renderTabela();
+    });
+
+    btnReprocessarErros.addEventListener("click", async () => {
+      if (!currentJobId) return;
+      mostrarErroGlobal("");
+      btnReprocessarErros.disabled = true;
+      try {
+        const res = await fetch(`/api/jobs/${currentJobId}/reprocessar-erros`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            modelo: document.getElementById("selModelo").value,
+            usar_fallback: document.getElementById("chkFallback").checked,
+            max_workers: Number(document.getElementById("selWorkers").value),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          mostrarErroGlobal(data.erro || "Não foi possível reprocessar os erros.");
+          btnReprocessarErros.disabled = false;
+          return;
+        }
+        iniciarPolling(data.job_id, data.total);
+      } catch (err) {
+        mostrarErroGlobal("Erro ao iniciar reprocessamento.");
+      } finally {
+        btnReprocessarErros.disabled = false;
+      }
+    });
+
+    window.abrirModal = function(idx) {
+      editingIndex = idx;
+      const reg = currentResults[idx];
+      if (!reg) return;
+
+      const pagModal = reg.paginas_ref ? ` — Pág. ${reg.paginas_ref}` : "";
+      document.getElementById("modalTitle").textContent = (reg.arquivo || "Inspecionar Nota") + pagModal;
+      const badge = document.getElementById("modalStatusBadge");
+      badge.textContent = reg.status;
+      badge.className = `badge badge-${reg.status}`;
+      const nomesCategoria = { comissao: "Comissão", adiantamento: "Adiantamento", diarias: "Diárias" };
+      document.getElementById("modalCategory").textContent = nomesCategoria[reg.categoria] || "Não informado";
+      const statusCarimbo = reg.carimbo_detectado === true ? "presente" : reg.carimbo_detectado === false ? "ausente" : "inconclusivo";
+      const statusAssinatura = reg.assinatura_detectada === true ? "presente" : reg.assinatura_detectada === false ? "ausente" : "inconclusiva";
+      const statusModelo = {
+        CORRESPONDENTE: "compatível com modelo",
+        DIFERENTE: "divergente do modelo",
+        INCONCLUSIVO: "comparação inconclusiva",
+        MODELOS_NAO_CONFIGURADOS: "modelos não cadastrados",
+      }[reg.status_carimbo_modelo] || "não verificado";
+      document.getElementById("modalVisualChecks").textContent =
+        `Carimbo ${statusCarimbo}; assinatura ${statusAssinatura}; ${statusModelo}`;
+
+      const alertBox = document.getElementById("modalAlertBox");
+      if (reg.alertas_auditoria) {
+        alertBox.textContent = reg.alertas_auditoria;
+        alertBox.classList.add("show");
+      } else {
+        alertBox.classList.remove("show");
+      }
+
+      const form = document.getElementById("editForm");
+      for (const el of form.elements) {
+        if (el.name) {
+          el.value = reg[el.name] ?? "";
+        }
+      }
+
+      const preview = document.getElementById("previewPane");
+      const baseUrl = `/api/arquivo/${currentJobId}/${idx}`;
+      const isPdf = (reg.arquivo || "").toLowerCase().endsWith(".pdf");
+      const pdfUrl = reg.pagina_inicial ? `${baseUrl}#page=${reg.pagina_inicial}` : baseUrl;
+      preview.innerHTML = isPdf
+        ? `<iframe src="${pdfUrl}" title="Visualização do PDF"></iframe>`
+        : `<img src="${baseUrl}" alt="Visualização da nota" />`;
+
+      document.getElementById("editModal").classList.add("open");
+    };
+
+    window.fecharModal = function() {
+      document.getElementById("editModal").classList.remove("open");
+      document.getElementById("previewPane").innerHTML = "";
+      editingIndex = null;
+    };
+
+    document.getElementById("editForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (editingIndex === null || !currentJobId) return;
+
+      const payload = {};
+      for (const el of e.target.elements) {
+        if (el.name) payload[el.name] = el.value;
+      }
+
+      const res = await fetch(`/api/jobs/${currentJobId}/registro/${editingIndex}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.erro || "Erro ao salvar alterações.");
+        return;
+      }
+
+      currentResults[editingIndex] = data.registro;
+      atualizarKPIs(data.resumo);
+      renderTabela();
+      abrirModal(editingIndex);
+    });
+
+    carregarStatusInicial();
+  </script>
+</body>
+</html>
