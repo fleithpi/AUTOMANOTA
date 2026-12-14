@@ -158,6 +158,28 @@
       color: var(--text);
     }
 
+    .category-options {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 0 0 16px;
+    }
+    .category-btn {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--text);
+      padding: 9px 16px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .category-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
     .options-group label {
       display: inline-flex;
       align-items: center;
@@ -519,11 +541,22 @@
             <option value="REVISAR">Revisar</option>
             <option value="ERRO">Erro</option>
           </select>
+          <select id="dbCategoryFilter" aria-label="Categoria">
+            <option value="TODOS">Todas as categorias</option>
+            <option value="comissao">Comissão</option>
+            <option value="adiantamento">Adiantamento</option>
+            <option value="diarias">Diárias</option>
+          </select>
           <input id="dbCnpjVendedor" list="dbVendedoresList" type="text" placeholder="CNPJ Vendedor (Emitente)..." style="min-width:210px;" />
           <datalist id="dbVendedoresList"></datalist>
           <input id="dbCnpjComprador" list="dbCompradoresList" type="text" placeholder="CNPJ/CPF Comprador (Destinatário)..." style="min-width:225px;" />
           <datalist id="dbCompradoresList"></datalist>
-          <input id="dbSearchInput" type="text" placeholder="Busca geral (CPF motorista, município, chave, arquivo...)" style="flex:1; min-width:220px;" />
+          <input id="dbEmployeeFilter" type="text" placeholder="Nome do funcionário..." />
+          <input id="dbIssuerFilter" type="text" placeholder="Razão social do emissor..." />
+          <input id="dbDeliveryFilter" type="text" placeholder="Local de entrega..." />
+          <select id="dbStampFilter" aria-label="Carimbo"><option value="TODOS">Carimbo: todos</option><option value="SIM">Carimbo: sim</option><option value="NAO">Carimbo: não</option><option value="INCONCLUSIVO">Carimbo: inconclusivo</option></select>
+          <select id="dbSignatureFilter" aria-label="Assinatura"><option value="TODOS">Assinatura: todas</option><option value="SIM">Assinatura: sim</option><option value="NAO">Assinatura: não</option><option value="INCONCLUSIVO">Assinatura: inconclusiva</option></select>
+          <input id="dbSearchInput" type="text" placeholder="Busca geral (funcionário, município, chave...)" style="flex:1; min-width:220px;" />
           <button class="btn btn-primary" type="button" onclick="carregarBancoLocal()">Filtrar</button>
           <button class="btn btn-secondary" type="button" onclick="limparFiltrosBanco()">Limpar</button>
         </div>
@@ -537,8 +570,11 @@
               <th>Arquivo / Pág.</th>
               <th>Data / Hora</th>
               <th>CPF / Nome Motorista</th>
+              <th>Funcionário</th>
               <th>Vendedor (CNPJ / Município)</th>
               <th>Comprador (CNPJ/CPF)</th>
+              <th>Local da Entrega</th>
+              <th>Carimbo / Assinatura</th>
               <th class="text-right">Valor Total</th>
               <th>Chave</th>
             </tr>
@@ -551,7 +587,7 @@
     <!-- Área principal de upload -->
     <section class="card">
       <div class="card-title">
-        <span>1. Enviar ou selecionar notas fiscais</span>
+        <span>1. Escolha o tipo de prestação de contas e envie os documentos</span>
         <div id="pastaControls" style="display:none; align-items:center; gap:8px; flex-wrap:wrap;">
           <select id="selLimitePasta" title="Quantidade de notas da pasta para processar">
             <option value="5">Testar 5 notas</option>
@@ -563,6 +599,18 @@
             Processar pasta entrada_notas (<span id="countEntrada">0</span>)
           </button>
         </div>
+      </div>
+
+      <div class="category-options" role="group" aria-label="Tipo de prestação de contas">
+        <button class="category-btn active" data-category="comissao" type="button">Comissão</button>
+        <button class="category-btn" data-category="adiantamento" type="button">Adiantamento</button>
+        <button class="category-btn" data-category="diarias" type="button">Diárias</button>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
+        <label for="stampTemplateInput" style="font-weight:600;">Modelos de carimbo (opcional):</label>
+        <input id="stampTemplateInput" type="file" multiple accept=".png,.jpg,.jpeg,.webp" />
+        <button id="uploadStampTemplates" class="btn btn-secondary" type="button">Cadastrar modelos</button>
+        <span id="stampTemplateStatus" style="font-size:.84rem;color:var(--muted);">Nenhum modelo cadastrado.</span>
       </div>
 
       <div id="dropzone" class="dropzone" tabindex="0">
@@ -655,11 +703,23 @@
           <button class="filter-btn" data-filter="ERRO" type="button">Erro</button>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; flex:1; justify-content:flex-end;">
-          <input id="filterCnpjVendedor" list="vendedoresList" type="text" placeholder="Filtrar CNPJ Vendedor..." style="min-width:195px;" />
+          <select id="filterCategoria" aria-label="Filtrar categoria">
+            <option value="TODOS">Todas as categorias</option>
+            <option value="comissao">Comissão</option>
+            <option value="adiantamento">Adiantamento</option>
+            <option value="diarias">Diárias</option>
+          </select>
+          <input id="filterCnpjVendedor" list="vendedoresList" type="text" placeholder="CNPJ ou razão social do emissor..." style="min-width:195px;" />
           <datalist id="vendedoresList"></datalist>
           <input id="filterCnpjComprador" list="compradoresList" type="text" placeholder="Filtrar CNPJ/CPF Comprador..." style="min-width:210px;" />
           <datalist id="compradoresList"></datalist>
-          <input id="searchInput" type="text" placeholder="Busca geral (motorista, município, chave...)" style="min-width:220px;" />
+          <input id="filterEmployee" type="text" placeholder="Nome do funcionário..." />
+          <input id="filterIssuer" type="text" placeholder="Razão social do emissor..." />
+          <input id="filterDelivery" type="text" placeholder="Local de entrega..." />
+          <select id="filterStamp" aria-label="Filtrar carimbo"><option value="TODOS">Carimbo: todos</option><option value="SIM">Carimbo: sim</option><option value="NAO">Carimbo: não</option><option value="INCONCLUSIVO">Carimbo: inconclusivo</option></select>
+          <select id="filterSignature" aria-label="Filtrar assinatura"><option value="TODOS">Assinatura: todas</option><option value="SIM">Assinatura: sim</option><option value="NAO">Assinatura: não</option><option value="INCONCLUSIVO">Assinatura: inconclusiva</option></select>
+          <select id="filterPaymentProof" aria-label="Filtrar comprovante de pagamento"><option value="TODOS">Comprovante: todos</option><option value="SIM">Comprovante: sim</option><option value="NAO">Comprovante: não</option><option value="INCONCLUSIVO">Comprovante: inconclusivo</option></select>
+          <input id="searchInput" type="text" placeholder="Busca geral (funcionário, município, chave...)" style="min-width:220px;" />
           <button id="btnLimparFiltros" class="btn btn-secondary" type="button" style="padding:7px 12px;">Limpar</button>
         </div>
       </div>
@@ -675,8 +735,14 @@
               <th>Número</th>
               <th>Data / Hora</th>
               <th>CPF / Nome Motorista</th>
+              <th>Funcionário</th>
               <th>Vendedor (CNPJ / Município)</th>
               <th>Comprador (CNPJ/CPF)</th>
+              <th>Entrega</th>
+              <th>Carimbo</th>
+              <th>Assinatura</th>
+              <th>Comprovante / Valor</th>
+              <th>Boleto / Valor</th>
               <th class="text-right">Valor Total</th>
               <th>Chave</th>
               <th>Alertas</th>
@@ -705,6 +771,10 @@
         <div id="previewPane" class="preview-pane"></div>
         <form id="editForm" class="edit-pane">
           <div id="modalAlertBox" class="alert-banner alert-warn"></div>
+          <div class="field-grid" style="padding:8px;background:var(--surface-2);border-radius:8px;">
+            <div class="field"><label>Categoria</label><strong id="modalCategory">—</strong></div>
+            <div class="field"><label>Carimbo / assinatura / modelo</label><strong id="modalVisualChecks">—</strong></div>
+          </div>
           <div class="field-grid">
             <div class="field">
               <label>Tipo de Documento</label>
@@ -735,12 +805,20 @@
               <input name="nome_motorista" />
             </div>
             <div class="field">
+              <label>Nome do Funcionário / Servidor</label>
+              <input name="nome_funcionario" />
+            </div>
+            <div class="field">
               <label>CNPJ Empresa</label>
               <input name="cnpj_empresa" />
             </div>
             <div class="field">
               <label>Município Empresa</label>
               <input name="municipio_empresa" />
+            </div>
+            <div class="field">
+              <label>Local da Entrega</label>
+              <input name="local_entrega" />
             </div>
             <div class="field">
               <label>Empresa / Emitente</label>
@@ -785,6 +863,7 @@
     let currentJobId = null;
     let currentResults = [];
     let currentFilter = "TODOS";
+    let currentCategory = "comissao";
     let editingIndex = null;
     let pollTimer = null;
 
@@ -796,6 +875,38 @@
     const btnProcessarEntrada = document.getElementById("btnProcessarEntrada");
     const pastaControls = document.getElementById("pastaControls");
     const btnReprocessarErros = document.getElementById("btnReprocessarErros");
+
+    document.querySelectorAll(".category-btn").forEach(button => {
+      button.addEventListener("click", () => {
+        currentCategory = button.dataset.category;
+        document.querySelectorAll(".category-btn").forEach(item =>
+          item.classList.toggle("active", item === button)
+        );
+      });
+    });
+
+    document.getElementById("uploadStampTemplates").addEventListener("click", async () => {
+      const input = document.getElementById("stampTemplateInput");
+      if (!input.files.length) {
+        mostrarErroGlobal("Selecione ao menos uma imagem de referência do carimbo.");
+        return;
+      }
+      const data = new FormData();
+      Array.from(input.files).forEach(file => data.append("modelos", file));
+      try {
+        const response = await fetch("/api/modelos-carimbo", { method: "POST", body: data });
+        const result = await response.json();
+        if (!response.ok) {
+          mostrarErroGlobal(result.erro || "Não foi possível cadastrar os modelos de carimbo.");
+          return;
+        }
+        input.value = "";
+        mostrarErroGlobal("");
+        carregarStatusInicial();
+      } catch (err) {
+        mostrarErroGlobal("Erro de comunicação ao cadastrar os modelos de carimbo.");
+      }
+    });
 
     function fmtMoeda(v) {
       if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
@@ -842,6 +953,10 @@
         const optTodas = document.querySelector('#selLimitePasta option[value=""]');
         if (optTodas) optTodas.textContent = `Todas (${qtdEntrada})`;
         pastaControls.style.display = qtdEntrada > 0 ? "flex" : "none";
+        const modelos = data.modelos_carimbo || [];
+        document.getElementById("stampTemplateStatus").textContent = modelos.length
+          ? `${modelos.length} modelo(s): ${modelos.map(m => m.nome).join(", ")}`
+          : "Nenhum modelo cadastrado.";
 
         const dbTotal = data.banco_resumo ? (data.banco_resumo.total ?? 0) : 0;
         document.getElementById("dbCountBadge").textContent = dbTotal;
@@ -878,6 +993,12 @@
         busca,
         cnpj_vendedor: cnpjVendedor,
         cnpj_comprador: cnpjComprador,
+        categoria: document.getElementById("dbCategoryFilter").value,
+        nome_funcionario: document.getElementById("dbEmployeeFilter").value.trim(),
+        razao_social_emitente: document.getElementById("dbIssuerFilter").value.trim(),
+        local_entrega: document.getElementById("dbDeliveryFilter").value.trim(),
+        carimbo_detectado: document.getElementById("dbStampFilter").value,
+        assinatura_detectada: document.getElementById("dbSignatureFilter").value,
       });
 
       const res = await fetch(`/api/banco/notas?${qs.toString()}`);
@@ -899,7 +1020,7 @@
 
       const tbody = document.getElementById("dbTableBody");
       if (!notas.length) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px;">Nenhum registro encontrado no banco local para este filtro.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:18px;">Nenhum registro encontrado no banco local para este filtro.</td></tr>`;
         return;
       }
       tbody.innerHTML = notas.map(n => {
@@ -908,14 +1029,18 @@
         const vend = [n.cnpj_empresa, n.municipio_empresa || n.razao_social_emitente].filter(Boolean).join(" • ") || "—";
         const comp = [n.cnpj_cpf_destinatario, n.razao_social_destinatario].filter(Boolean).join(" • ") || "—";
         const dtHr = [n.data_emissao, n.hora_emissao].filter(Boolean).join(" ") || "—";
+        const visual = `Carimbo: ${n.carimbo_detectado === 1 ? "sim" : n.carimbo_detectado === 0 ? "não" : "?"} • Assinatura: ${n.assinatura_detectada === 1 ? "sim" : n.assinatura_detectada === 0 ? "não" : "?"}`;
         return `
           <tr>
             <td><span class="badge badge-${esc(n.status)}">${esc(n.status)}</span></td>
             <td class="truncate" title="${esc(n.arquivo + pag)}">${esc(n.arquivo)}${pag}</td>
             <td>${esc(dtHr)}</td>
             <td class="truncate" title="${esc(mot)}">${esc(mot)}</td>
+            <td class="truncate">${esc(n.nome_funcionario || "—")}</td>
             <td class="truncate" title="${esc(vend)}">${esc(vend)}</td>
             <td class="truncate" title="${esc(comp)}">${esc(comp)}</td>
+            <td class="truncate" title="${esc(n.local_entrega)}">${esc(n.local_entrega || "—")}</td>
+            <td class="truncate">${esc(visual)}</td>
             <td class="text-right">${fmtMoeda(n.valor_total)}</td>
             <td class="truncate" style="max-width:150px;" title="${esc(n.chave_acesso)}">${esc(n.chave_acesso || "—")}</td>
           </tr>
@@ -929,6 +1054,12 @@
       document.getElementById("dbCnpjVendedor").value = "";
       document.getElementById("dbCnpjComprador").value = "";
       document.getElementById("dbSearchInput").value = "";
+      document.getElementById("dbCategoryFilter").value = "TODOS";
+      document.getElementById("dbEmployeeFilter").value = "";
+      document.getElementById("dbIssuerFilter").value = "";
+      document.getElementById("dbDeliveryFilter").value = "";
+      document.getElementById("dbStampFilter").value = "TODOS";
+      document.getElementById("dbSignatureFilter").value = "TODOS";
       carregarBancoLocal();
     };
 
@@ -938,12 +1069,15 @@
       card.style.display = abrir ? "block" : "none";
       if (abrir) carregarBancoLocal();
     });
-    ["dbSearchInput", "dbCnpjVendedor", "dbCnpjComprador"].forEach(id => {
+    ["dbSearchInput", "dbCnpjVendedor", "dbCnpjComprador", "dbEmployeeFilter", "dbIssuerFilter", "dbDeliveryFilter"].forEach(id => {
       document.getElementById(id).addEventListener("keydown", (e) => {
         if (e.key === "Enter") { e.preventDefault(); carregarBancoLocal(); }
       });
     });
     document.getElementById("dbStatusFilter").addEventListener("change", carregarBancoLocal);
+    ["dbCategoryFilter", "dbStampFilter", "dbSignatureFilter"].forEach(id => {
+      document.getElementById(id).addEventListener("change", carregarBancoLocal);
+    });
 
     function adicionarArquivos(files) {
       mostrarErroGlobal("");
@@ -1027,6 +1161,7 @@
       formData.append("usar_fallback", document.getElementById("chkFallback").checked ? "true" : "false");
       formData.append("modelo", document.getElementById("selModelo").value);
       formData.append("max_workers", document.getElementById("selWorkers").value);
+      formData.append("categoria", currentCategory);
 
       btnEnviar.disabled = true;
       btnProcessarEntrada.disabled = true;
@@ -1063,6 +1198,7 @@
             usar_fallback: document.getElementById("chkFallback").checked,
             modelo: document.getElementById("selModelo").value,
             max_workers: Number(document.getElementById("selWorkers").value),
+            categoria: currentCategory,
             limite: limiteVal ? Number(limiteVal) : null,
           }),
         });
@@ -1172,11 +1308,19 @@
       const vendDig = apenasDigitos(vendFiltro);
       const compFiltro = document.getElementById("filterCnpjComprador").value.trim().toLowerCase();
       const compDig = apenasDigitos(compFiltro);
+      const categoria = document.getElementById("filterCategoria").value;
+      const nomeFuncionario = document.getElementById("filterEmployee").value.trim().toLowerCase();
+      const razaoSocial = document.getElementById("filterIssuer").value.trim().toLowerCase();
+      const localEntrega = document.getElementById("filterDelivery").value.trim().toLowerCase();
+      const filtroCarimbo = document.getElementById("filterStamp").value;
+      const filtroAssinatura = document.getElementById("filterSignature").value;
+      const filtroComprovante = document.getElementById("filterPaymentProof").value;
       const tbody = document.getElementById("resultsBody");
 
       const linhas = currentResults
         .map((r, idx) => ({ r, idx }))
         .filter(({ r }) => currentFilter === "TODOS" || r.status === currentFilter)
+        .filter(({ r }) => categoria === "TODOS" || r.categoria === categoria)
         .filter(({ r }) => {
           if (!vendFiltro) return true;
           const cnpjV = apenasDigitos(r.cnpj_empresa || r.cnpj_emitente);
@@ -1190,18 +1334,35 @@
           return compDig ? cnpjC.includes(compDig) : (nomeC.includes(compFiltro) || String(r.cnpj_cpf_destinatario || "").toLowerCase().includes(compFiltro));
         })
         .filter(({ r }) => {
+          if (nomeFuncionario && !String(r.nome_funcionario || "").toLowerCase().includes(nomeFuncionario)) return false;
+          if (razaoSocial && !String(r.razao_social_emitente || "").toLowerCase().includes(razaoSocial)) return false;
+          if (localEntrega && !String(r.local_entrega || "").toLowerCase().includes(localEntrega)) return false;
+          const carimbo = r.carimbo_detectado;
+          if (filtroCarimbo === "SIM" && carimbo !== true) return false;
+          if (filtroCarimbo === "NAO" && carimbo !== false) return false;
+          if (filtroCarimbo === "INCONCLUSIVO" && carimbo !== null && carimbo !== undefined) return false;
+          const assinatura = r.assinatura_detectada;
+          if (filtroAssinatura === "SIM" && assinatura !== true) return false;
+          if (filtroAssinatura === "NAO" && assinatura !== false) return false;
+          if (filtroAssinatura === "INCONCLUSIVO" && assinatura !== null && assinatura !== undefined) return false;
+          const comprovante = r.comprovante_pagamento_detectado;
+          if (filtroComprovante === "SIM" && comprovante !== true && comprovante !== 1) return false;
+          if (filtroComprovante === "NAO" && comprovante !== false && comprovante !== 0) return false;
+          if (filtroComprovante === "INCONCLUSIVO" && comprovante !== null && comprovante !== undefined) return false;
           if (!termo) return true;
           const texto = [
             r.arquivo, r.paginas_ref, r.razao_social_emitente, r.numero_nota,
             r.cnpj_empresa, r.cnpj_emitente, r.municipio_empresa,
             r.cnpj_cpf_destinatario, r.razao_social_destinatario,
-            r.cpf_motorista, r.nome_motorista, r.chave_acesso,
-            r.descricao_resumida, r.alertas_auditoria
+            r.cpf_motorista, r.nome_motorista, r.nome_funcionario, r.local_entrega,
+            r.categoria, r.chave_acesso, r.descricao_resumida, r.alertas_auditoria
           ].join(" ").toLowerCase();
           return texto.includes(termo);
         });
 
-      const temFiltroAtivo = currentFilter !== "TODOS" || termo || vendFiltro || compFiltro;
+      const temFiltroAtivo = currentFilter !== "TODOS" || categoria !== "TODOS" || termo || vendFiltro || compFiltro ||
+        nomeFuncionario || razaoSocial || localEntrega || filtroCarimbo !== "TODOS" || filtroAssinatura !== "TODOS" ||
+        filtroComprovante !== "TODOS";
       const btnFiltrado = document.getElementById("btnDownloadFiltrado");
       if (temFiltroAtivo && currentJobId && linhas.length > 0) {
         const qs = new URLSearchParams({
@@ -1209,6 +1370,13 @@
           busca: termo,
           cnpj_vendedor: vendFiltro,
           cnpj_comprador: compFiltro,
+          categoria,
+          nome_funcionario: nomeFuncionario,
+          razao_social_emitente: razaoSocial,
+          local_entrega: localEntrega,
+          carimbo_detectado: filtroCarimbo,
+          assinatura_detectada: filtroAssinatura,
+          comprovante_pagamento_detectado: filtroComprovante,
         });
         btnFiltrado.href = `/api/jobs/${currentJobId}/exportar?${qs.toString()}`;
         btnFiltrado.style.display = "inline-flex";
@@ -1222,7 +1390,7 @@
         : "";
 
       if (linhas.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px;">Nenhuma nota encontrada para os filtros atuais.</td></tr>`;
+        tbody.innerHTML = `        <tr><td colspan="16" style="text-align:center;color:var(--muted);padding:24px;">Nenhuma nota encontrada para os filtros atuais.</td></tr>`;
         return;
       }
 
@@ -1232,6 +1400,22 @@
         const mot = [r.cpf_motorista, r.nome_motorista].filter(Boolean).join(" — ") || "—";
         const vend = [r.cnpj_empresa || r.cnpj_emitente, r.municipio_empresa || r.razao_social_emitente].filter(Boolean).join(" • ") || "—";
         const comp = [r.cnpj_cpf_destinatario, r.razao_social_destinatario].filter(Boolean).join(" • ") || "—";
+        const statusCarimbo = r.carimbo_detectado === true ? "Sim" : r.carimbo_detectado === false ? "Não" : "Inconclusivo";
+        const statusAssinatura = r.assinatura_detectada === true ? "Sim" : r.assinatura_detectada === false ? "Não" : "Inconclusiva";
+        const statusComprovante = r.comprovante_pagamento_detectado === true || r.comprovante_pagamento_detectado === 1
+          ? "Sim" : r.comprovante_pagamento_detectado === false || r.comprovante_pagamento_detectado === 0 ? "Não" : "Inconclusivo";
+        const statusBoleto = r.boleto_detectado === true || r.boleto_detectado === 1
+          ? "Sim" : r.boleto_detectado === false || r.boleto_detectado === 0 ? "Não" : "Inconclusivo";
+        const detalheComprovante = statusComprovante !== "Sim" ? statusComprovante
+          : `Sim — ${r.valor_comprovante_pagamento != null ? fmtMoeda(r.valor_comprovante_pagamento) : "valor não identificado"} — ${
+            r.comprovante_valor_compativel === true ? "confere" :
+            r.comprovante_valor_compativel === false ? "diverge" : "não comparável"
+          }`;
+        const detalheBoleto = statusBoleto !== "Sim" ? statusBoleto
+          : `Sim — ${r.valor_boleto != null ? fmtMoeda(r.valor_boleto) : "valor não identificado"} — ${
+            r.boleto_valor_compativel === true ? "confere" :
+            r.boleto_valor_compativel === false ? "diverge" : "não comparável"
+          }`;
         return `
           <tr onclick="abrirModal(${idx})">
             <td><span class="badge badge-${esc(r.status)}">${esc(r.status)}</span></td>
@@ -1239,8 +1423,14 @@
             <td>${esc(r.numero_nota || "—")}</td>
             <td>${esc(dtHr)}</td>
             <td class="truncate" title="${esc(mot)}">${esc(mot)}</td>
+            <td class="truncate" title="${esc(r.nome_funcionario)}">${esc(r.nome_funcionario || "—")}</td>
             <td class="truncate" title="${esc(vend)}">${esc(vend)}</td>
             <td class="truncate" title="${esc(comp)}">${esc(comp)}</td>
+            <td class="truncate" title="${esc(r.local_entrega)}">${esc(r.local_entrega || "—")}</td>
+            <td>${esc(statusCarimbo)}</td>
+            <td>${esc(statusAssinatura)}</td>
+            <td>${esc(detalheComprovante)}</td>
+            <td>${esc(detalheBoleto)}</td>
             <td class="text-right">${fmtMoeda(r.valor_total)}</td>
             <td class="truncate" style="max-width:140px;" title="${esc(r.chave_acesso)}">${esc(r.chave_acesso || "—")}</td>
             <td class="truncate" title="${esc(r.alertas_auditoria)}">${esc(r.alertas_auditoria || "—")}</td>
@@ -1257,8 +1447,11 @@
         renderTabela();
       });
     });
-    ["searchInput", "filterCnpjVendedor", "filterCnpjComprador"].forEach(id => {
+    ["searchInput", "filterCnpjVendedor", "filterCnpjComprador", "filterEmployee", "filterIssuer", "filterDelivery"].forEach(id => {
       document.getElementById(id).addEventListener("input", renderTabela);
+    });
+    ["filterCategoria", "filterStamp", "filterSignature", "filterPaymentProof"].forEach(id => {
+      document.getElementById(id).addEventListener("change", renderTabela);
     });
     document.getElementById("btnLimparFiltros").addEventListener("click", () => {
       currentFilter = "TODOS";
@@ -1266,6 +1459,13 @@
       document.getElementById("filterCnpjVendedor").value = "";
       document.getElementById("filterCnpjComprador").value = "";
       document.getElementById("searchInput").value = "";
+      document.getElementById("filterCategoria").value = "TODOS";
+      document.getElementById("filterEmployee").value = "";
+      document.getElementById("filterIssuer").value = "";
+      document.getElementById("filterDelivery").value = "";
+      document.getElementById("filterStamp").value = "TODOS";
+      document.getElementById("filterSignature").value = "TODOS";
+      document.getElementById("filterPaymentProof").value = "TODOS";
       renderTabela();
     });
 
@@ -1307,6 +1507,18 @@
       const badge = document.getElementById("modalStatusBadge");
       badge.textContent = reg.status;
       badge.className = `badge badge-${reg.status}`;
+      const nomesCategoria = { comissao: "Comissão", adiantamento: "Adiantamento", diarias: "Diárias" };
+      document.getElementById("modalCategory").textContent = nomesCategoria[reg.categoria] || "Não informado";
+      const statusCarimbo = reg.carimbo_detectado === true ? "presente" : reg.carimbo_detectado === false ? "ausente" : "inconclusivo";
+      const statusAssinatura = reg.assinatura_detectada === true ? "presente" : reg.assinatura_detectada === false ? "ausente" : "inconclusiva";
+      const statusModelo = {
+        CORRESPONDENTE: "compatível com modelo",
+        DIFERENTE: "divergente do modelo",
+        INCONCLUSIVO: "comparação inconclusiva",
+        MODELOS_NAO_CONFIGURADOS: "modelos não cadastrados",
+      }[reg.status_carimbo_modelo] || "não verificado";
+      document.getElementById("modalVisualChecks").textContent =
+        `Carimbo ${statusCarimbo}; assinatura ${statusAssinatura}; ${statusModelo}`;
 
       const alertBox = document.getElementById("modalAlertBox");
       if (reg.alertas_auditoria) {

@@ -49,6 +49,7 @@ def inicializar_banco(db_path: Optional[Path] = None) -> None:
                 pagina_final INTEGER,
                 paginas_ref TEXT,
                 modelo_usado TEXT,
+                categoria TEXT,
                 status TEXT NOT NULL,
                 tipo_documento TEXT,
                 numero_nota TEXT,
@@ -57,15 +58,27 @@ def inicializar_banco(db_path: Optional[Path] = None) -> None:
                 hora_emissao TEXT,
                 cpf_motorista TEXT,
                 nome_motorista TEXT,
+                nome_funcionario TEXT,
                 cnpj_empresa TEXT,
                 razao_social_emitente TEXT,
                 municipio_empresa TEXT,
+                local_entrega TEXT,
                 cnpj_cpf_destinatario TEXT,
                 razao_social_destinatario TEXT,
                 descricao_resumida TEXT,
                 valor_total REAL,
                 valor_iss_icms REAL,
                 chave_acesso TEXT,
+                carimbo_detectado INTEGER,
+                assinatura_detectada INTEGER,
+                carimbo_modelo_correspondente INTEGER,
+                status_carimbo_modelo TEXT,
+                comprovante_pagamento_detectado INTEGER,
+                valor_comprovante_pagamento REAL,
+                comprovante_valor_compativel INTEGER,
+                boleto_detectado INTEGER,
+                valor_boleto REAL,
+                boleto_valor_compativel INTEGER,
                 alertas_auditoria TEXT,
                 FOREIGN KEY (lote_id) REFERENCES lotes(id)
             );
@@ -76,6 +89,27 @@ def inicializar_banco(db_path: Optional[Path] = None) -> None:
             CREATE INDEX IF NOT EXISTS idx_notas_cnpj ON notas(cnpj_empresa);
             """
         )
+        colunas_existentes = {
+            row["name"] for row in conn.execute("PRAGMA table_info(notas)").fetchall()
+        }
+        colunas_novas = {
+            "categoria": "TEXT",
+            "nome_funcionario": "TEXT",
+            "local_entrega": "TEXT",
+            "carimbo_detectado": "INTEGER",
+            "assinatura_detectada": "INTEGER",
+            "carimbo_modelo_correspondente": "INTEGER",
+            "status_carimbo_modelo": "TEXT",
+            "comprovante_pagamento_detectado": "INTEGER",
+            "valor_comprovante_pagamento": "REAL",
+            "comprovante_valor_compativel": "INTEGER",
+            "boleto_detectado": "INTEGER",
+            "valor_boleto": "REAL",
+            "boleto_valor_compativel": "INTEGER",
+        }
+        for nome, tipo in colunas_novas.items():
+            if nome not in colunas_existentes:
+                conn.execute(f"ALTER TABLE notas ADD COLUMN {nome} {tipo}")
 
 
 def salvar_lote_e_notas(
@@ -105,10 +139,16 @@ def salvar_lote_e_notas(
                     lote_id, criado_em, atualizado_em, arquivo, caminho_origem, caminho_atual,
                     pagina_inicial, pagina_final, paginas_ref, modelo_usado, status,
                     tipo_documento, numero_nota, serie, data_emissao, hora_emissao,
-                    cpf_motorista, nome_motorista, cnpj_empresa, razao_social_emitente,
-                    municipio_empresa, cnpj_cpf_destinatario, razao_social_destinatario,
-                    descricao_resumida, valor_total, valor_iss_icms, chave_acesso, alertas_auditoria
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    categoria, cpf_motorista, nome_motorista, nome_funcionario, cnpj_empresa,
+                    razao_social_emitente, municipio_empresa, local_entrega,
+                    cnpj_cpf_destinatario, razao_social_destinatario,
+                    descricao_resumida, valor_total, valor_iss_icms, chave_acesso,
+                    carimbo_detectado, assinatura_detectada, carimbo_modelo_correspondente,
+                    status_carimbo_modelo, comprovante_pagamento_detectado,
+                    valor_comprovante_pagamento, comprovante_valor_compativel,
+                    boleto_detectado, valor_boleto, boleto_valor_compativel,
+                    alertas_auditoria
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     lote_id,
@@ -127,17 +167,30 @@ def salvar_lote_e_notas(
                     reg.get("serie"),
                     reg.get("data_emissao"),
                     reg.get("hora_emissao"),
+                    reg.get("categoria"),
                     reg.get("cpf_motorista"),
                     reg.get("nome_motorista"),
+                    reg.get("nome_funcionario"),
                     reg.get("cnpj_empresa"),
                     reg.get("razao_social_emitente"),
                     reg.get("municipio_empresa"),
+                    reg.get("local_entrega"),
                     reg.get("cnpj_cpf_destinatario"),
                     reg.get("razao_social_destinatario"),
                     reg.get("descricao_resumida"),
                     reg.get("valor_total"),
                     reg.get("valor_iss_icms"),
                     reg.get("chave_acesso"),
+                    reg.get("carimbo_detectado"),
+                    reg.get("assinatura_detectada"),
+                    reg.get("carimbo_modelo_correspondente"),
+                    reg.get("status_carimbo_modelo"),
+                    reg.get("comprovante_pagamento_detectado"),
+                    reg.get("valor_comprovante_pagamento"),
+                    reg.get("comprovante_valor_compativel"),
+                    reg.get("boleto_detectado"),
+                    reg.get("valor_boleto"),
+                    reg.get("boleto_valor_compativel"),
                     reg.get("alertas_auditoria"),
                 ),
             )
@@ -164,17 +217,30 @@ def atualizar_nota_db(
                 serie = ?,
                 data_emissao = ?,
                 hora_emissao = ?,
+                categoria = ?,
                 cpf_motorista = ?,
                 nome_motorista = ?,
+                nome_funcionario = ?,
                 cnpj_empresa = ?,
                 razao_social_emitente = ?,
                 municipio_empresa = ?,
+                local_entrega = ?,
                 cnpj_cpf_destinatario = ?,
                 razao_social_destinatario = ?,
                 descricao_resumida = ?,
                 valor_total = ?,
                 valor_iss_icms = ?,
                 chave_acesso = ?,
+                carimbo_detectado = ?,
+                assinatura_detectada = ?,
+                carimbo_modelo_correspondente = ?,
+                status_carimbo_modelo = ?,
+                comprovante_pagamento_detectado = ?,
+                valor_comprovante_pagamento = ?,
+                comprovante_valor_compativel = ?,
+                boleto_detectado = ?,
+                valor_boleto = ?,
+                boleto_valor_compativel = ?,
                 alertas_auditoria = ?
             WHERE id = ?
             """,
@@ -186,17 +252,30 @@ def atualizar_nota_db(
                 reg.get("serie"),
                 reg.get("data_emissao"),
                 reg.get("hora_emissao"),
+                reg.get("categoria"),
                 reg.get("cpf_motorista"),
                 reg.get("nome_motorista"),
+                reg.get("nome_funcionario"),
                 reg.get("cnpj_empresa"),
                 reg.get("razao_social_emitente"),
                 reg.get("municipio_empresa"),
+                reg.get("local_entrega"),
                 reg.get("cnpj_cpf_destinatario"),
                 reg.get("razao_social_destinatario"),
                 reg.get("descricao_resumida"),
                 reg.get("valor_total"),
                 reg.get("valor_iss_icms"),
                 reg.get("chave_acesso"),
+                reg.get("carimbo_detectado"),
+                reg.get("assinatura_detectada"),
+                reg.get("carimbo_modelo_correspondente"),
+                reg.get("status_carimbo_modelo"),
+                reg.get("comprovante_pagamento_detectado"),
+                reg.get("valor_comprovante_pagamento"),
+                reg.get("comprovante_valor_compativel"),
+                reg.get("boleto_detectado"),
+                reg.get("valor_boleto"),
+                reg.get("boleto_valor_compativel"),
                 reg.get("alertas_auditoria"),
                 db_id,
             ),
@@ -214,6 +293,13 @@ def _construir_where_notas(
     busca: Optional[str] = None,
     cnpj_vendedor: Optional[str] = None,
     cnpj_comprador: Optional[str] = None,
+    categoria: Optional[str] = None,
+    nome_funcionario: Optional[str] = None,
+    razao_social_emitente: Optional[str] = None,
+    local_entrega: Optional[str] = None,
+    carimbo_detectado: Optional[str] = None,
+    assinatura_detectada: Optional[str] = None,
+    comprovante_pagamento_detectado: Optional[str] = None,
 ) -> tuple[str, list[Any]]:
     sql = " WHERE 1=1"
     params: list[Any] = []
@@ -221,6 +307,10 @@ def _construir_where_notas(
     if status and status != "TODOS":
         sql += " AND status = ?"
         params.append(status)
+
+    if categoria and categoria != "TODOS":
+        sql += " AND categoria = ?"
+        params.append(categoria)
 
     if cnpj_vendedor and cnpj_vendedor.strip():
         dig = _limpar_digitos(cnpj_vendedor)
@@ -242,23 +332,37 @@ def _construir_where_notas(
             sql += " AND (IFNULL(cnpj_cpf_destinatario, '') LIKE ? OR IFNULL(razao_social_destinatario, '') LIKE ?)"
             params.extend([termo_c, termo_c])
 
+    for coluna, valor in (
+        ("nome_funcionario", nome_funcionario),
+        ("razao_social_emitente", razao_social_emitente),
+        ("local_entrega", local_entrega),
+    ):
+        if valor and valor.strip():
+            sql += f" AND IFNULL({coluna}, '') LIKE ?"
+            params.append(f"%{valor.strip()}%")
+
+    for coluna, valor in (
+        ("carimbo_detectado", carimbo_detectado),
+        ("assinatura_detectada", assinatura_detectada),
+        ("comprovante_pagamento_detectado", comprovante_pagamento_detectado),
+    ):
+        if valor == "SIM":
+            sql += f" AND {coluna} = 1"
+        elif valor == "NAO":
+            sql += f" AND {coluna} = 0"
+        elif valor == "INCONCLUSIVO":
+            sql += f" AND {coluna} IS NULL"
+
     if busca and busca.strip():
         termo = f"%{busca.strip()}%"
-        sql += """
-            AND (
-                arquivo LIKE ? OR
-                IFNULL(cpf_motorista, '') LIKE ? OR
-                IFNULL(nome_motorista, '') LIKE ? OR
-                IFNULL(cnpj_empresa, '') LIKE ? OR
-                IFNULL(razao_social_emitente, '') LIKE ? OR
-                IFNULL(municipio_empresa, '') LIKE ? OR
-                IFNULL(cnpj_cpf_destinatario, '') LIKE ? OR
-                IFNULL(razao_social_destinatario, '') LIKE ? OR
-                IFNULL(numero_nota, '') LIKE ? OR
-                IFNULL(chave_acesso, '') LIKE ?
-            )
-        """
-        params.extend([termo] * 10)
+        campos_busca = (
+            "arquivo", "cpf_motorista", "nome_motorista", "nome_funcionario",
+            "cnpj_empresa", "razao_social_emitente", "municipio_empresa", "local_entrega",
+            "cnpj_cpf_destinatario", "razao_social_destinatario", "numero_nota",
+            "chave_acesso", "categoria",
+        )
+        sql += " AND (" + " OR ".join(f"IFNULL({campo}, '') LIKE ?" for campo in campos_busca) + ")"
+        params.extend([termo] * len(campos_busca))
 
     return sql, params
 
@@ -268,11 +372,22 @@ def listar_notas_db(
     busca: Optional[str] = None,
     cnpj_vendedor: Optional[str] = None,
     cnpj_comprador: Optional[str] = None,
+    categoria: Optional[str] = None,
+    nome_funcionario: Optional[str] = None,
+    razao_social_emitente: Optional[str] = None,
+    local_entrega: Optional[str] = None,
+    carimbo_detectado: Optional[str] = None,
+    assinatura_detectada: Optional[str] = None,
+    comprovante_pagamento_detectado: Optional[str] = None,
     limite: int = 500,
     db_path: Optional[Path] = None,
 ) -> list[dict[str, Any]]:
     inicializar_banco(db_path)
-    where_sql, params = _construir_where_notas(status, busca, cnpj_vendedor, cnpj_comprador)
+    where_sql, params = _construir_where_notas(
+        status, busca, cnpj_vendedor, cnpj_comprador, categoria, nome_funcionario,
+        razao_social_emitente, local_entrega, carimbo_detectado, assinatura_detectada,
+        comprovante_pagamento_detectado,
+    )
     sql = f"SELECT * FROM notas{where_sql} ORDER BY id DESC LIMIT ?"
     params.append(max(1, min(int(limite), 5000)))
 
@@ -316,10 +431,21 @@ def contar_resumo_db(
     busca: Optional[str] = None,
     cnpj_vendedor: Optional[str] = None,
     cnpj_comprador: Optional[str] = None,
+    categoria: Optional[str] = None,
+    nome_funcionario: Optional[str] = None,
+    razao_social_emitente: Optional[str] = None,
+    local_entrega: Optional[str] = None,
+    carimbo_detectado: Optional[str] = None,
+    assinatura_detectada: Optional[str] = None,
+    comprovante_pagamento_detectado: Optional[str] = None,
     db_path: Optional[Path] = None,
 ) -> dict[str, Any]:
     inicializar_banco(db_path)
-    where_sql, params = _construir_where_notas(status, busca, cnpj_vendedor, cnpj_comprador)
+    where_sql, params = _construir_where_notas(
+        status, busca, cnpj_vendedor, cnpj_comprador, categoria, nome_funcionario,
+        razao_social_emitente, local_entrega, carimbo_detectado, assinatura_detectada,
+        comprovante_pagamento_detectado,
+    )
     with _conectar(db_path) as conn:
         row = conn.execute(
             f"""

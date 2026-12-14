@@ -19,6 +19,9 @@ db.inicializar_banco()
 
 JOBS: dict[str, dict[str, Any]] = {}
 JOBS_LOCK = threading.Lock()
+CATEGORIAS = {"comissao", "adiantamento", "diarias"}
+PASTA_MODELOS_CARIMBO = pn.BASE_DIR / "modelos_carimbo"
+EXTENSOES_MODELO_CARIMBO = {".png", ".jpg", ".jpeg", ".webp"}
 
 
 def sanitizar_nome_arquivo(nome: str) -> str:
@@ -70,6 +73,7 @@ def _iniciar_job(
     usar_fallback: bool = True,
     intervalo_seg: float = 1.5,
     resultados_base: list[dict] | None = None,
+    categoria: str = "comissao",
 ) -> str:
     job_id = uuid.uuid4().hex[:12]
     with JOBS_LOCK:
@@ -89,7 +93,12 @@ def _iniciar_job(
             "usar_fallback": usar_fallback,
             "intervalo_seg": intervalo_seg,
             "max_workers": max_workers,
+            "categoria": categoria,
         }
+    modelos_carimbo = sorted(
+        p for p in PASTA_MODELOS_CARIMBO.iterdir()
+        if p.is_file() and p.suffix.lower() in EXTENSOES_MODELO_CARIMBO
+    ) if PASTA_MODELOS_CARIMBO.exists() else []
 
     def on_progress(atual: int, total: int, itens: list[dict]) -> None:
         with JOBS_LOCK:
@@ -118,7 +127,11 @@ def _iniciar_job(
                 usar_fallback=usar_fallback,
                 intervalo_seg=intervalo_seg,
                 progress_cb=on_progress,
+                categoria=categoria,
+                modelos_carimbo=modelos_carimbo,
             )
+            for resultado in novos_resultados:
+                resultado.setdefault("categoria", categoria)
 
             if resultados_base:
                 caminhos_reprocessados = {str(p) for p in arquivos}
@@ -206,6 +219,11 @@ def status_inicial():
                 {"nome": p.name, "tamanho_kb": round(p.stat().st_size / 1024, 1)}
                 for p in arquivos_entrada
             ],
+            "modelos_carimbo": [
+                {"nome": p.name}
+                for p in sorted(PASTA_MODELOS_CARIMBO.iterdir())
+                if p.is_file() and p.suffix.lower() in EXTENSOES_MODELO_CARIMBO
+            ] if PASTA_MODELOS_CARIMBO.exists() else [],
             "planilhas": _listar_planilhas(),
             "banco_resumo": db.contar_resumo_db(),
         }
@@ -224,6 +242,9 @@ def processar_upload():
     mover_arquivos = request.form.get("mover_arquivos", "true").lower() == "true"
     usar_fallback = request.form.get("usar_fallback", "true").lower() == "true"
     modelo = request.form.get("modelo") or pn.MODELO_GEMINI
+    categoria = request.form.get("categoria", "comissao")
+    if categoria not in CATEGORIAS:
+        return jsonify({"erro": "Categoria inválida. Escolha comissão, adiantamento ou diárias."}), 400
     try:
         max_workers = max(1, min(6, int(request.form.get("max_workers", 1))))
     except ValueError:
@@ -260,6 +281,7 @@ def processar_upload():
         modelo=modelo,
         usar_fallback=usar_fallback,
         intervalo_seg=intervalo_seg,
+        categoria=categoria,
     )
     return jsonify(
         {
@@ -279,6 +301,9 @@ def processar_pasta():
     mover_arquivos = bool(payload.get("mover_arquivos", True))
     usar_fallback = bool(payload.get("usar_fallback", True))
     modelo = payload.get("modelo") or pn.MODELO_GEMINI
+    categoria = payload.get("categoria", "comissao")
+    if categoria not in CATEGORIAS:
+        return jsonify({"erro": "Categoria inválida. Escolha comissão, adiantamento ou diárias."}), 400
     try:
         max_workers = max(1, min(6, int(payload.get("max_workers", 1))))
     except (TypeError, ValueError):
@@ -317,6 +342,7 @@ def processar_pasta():
         modelo=modelo,
         usar_fallback=usar_fallback,
         intervalo_seg=intervalo_seg,
+        categoria=categoria,
     )
     return jsonify({"job_id": job_id, "total": len(arquivos)})
 
@@ -336,6 +362,7 @@ def reprocessar_erros(job_id: str):
         usar_fallback = bool(payload.get("usar_fallback", job.get("usar_fallback", True)))
         mover_arquivos = bool(job.get("mover_arquivos", True))
         max_workers = int(payload.get("max_workers", job.get("max_workers", 1)))
+        categoria = job.get("categoria", "comissao")
 
     vistos: set[str] = set()
     caminhos_erro: list[Path] = []
@@ -361,6 +388,7 @@ def reprocessar_erros(job_id: str):
         usar_fallback=usar_fallback,
         intervalo_seg=1.5 if max_workers == 1 else 0.5,
         resultados_base=resultados_atuais,
+        categoria=categoria,
     )
     return jsonify({"job_id": novo_job_id, "total": len(caminhos_erro)})
 
@@ -400,9 +428,11 @@ def atualizar_registro(job_id: str, idx: int):
         "hora_emissao",
         "cpf_motorista",
         "nome_motorista",
+        "nome_funcionario",
         "cnpj_empresa",
         "razao_social_emitente",
         "municipio_empresa",
+        "local_entrega",
         "cnpj_cpf_destinatario",
         "razao_social_destinatario",
         "descricao_resumida",
@@ -450,6 +480,13 @@ def _filtrar_registros(
     busca: str = "",
     cnpj_vendedor: str = "",
     cnpj_comprador: str = "",
+    categoria: str = "TODOS",
+    nome_funcionario: str = "",
+    razao_social_emitente: str = "",
+    local_entrega: str = "",
+    carimbo_detectado: str = "TODOS",
+    assinatura_detectada: str = "TODOS",
+    comprovante_pagamento_detectado: str = "TODOS",
 ) -> list[dict]:
     dig_v = pn.limpar_digitos(cnpj_vendedor)
     txt_v = cnpj_vendedor.strip().lower()
@@ -460,6 +497,9 @@ def _filtrar_registros(
     filtrados: list[dict] = []
     for r in registros:
         if status and status != "TODOS" and r.get("status") != status:
+            continue
+
+        if categoria and categoria != "TODOS" and r.get("categoria") != categoria:
             continue
 
         if txt_v:
@@ -480,6 +520,24 @@ def _filtrar_registros(
             elif txt_c not in nome_d and txt_c not in str(r.get("cnpj_cpf_destinatario") or "").lower():
                 continue
 
+        if nome_funcionario.strip() and nome_funcionario.strip().lower() not in str(r.get("nome_funcionario") or "").lower():
+            continue
+        if razao_social_emitente.strip() and razao_social_emitente.strip().lower() not in str(r.get("razao_social_emitente") or "").lower():
+            continue
+        if local_entrega.strip() and local_entrega.strip().lower() not in str(r.get("local_entrega") or "").lower():
+            continue
+        for campo, filtro in (
+            ("carimbo_detectado", carimbo_detectado),
+            ("assinatura_detectada", assinatura_detectada),
+            ("comprovante_pagamento_detectado", comprovante_pagamento_detectado),
+        ):
+            if filtro == "SIM" and r.get(campo) not in (True, 1):
+                continue
+            if filtro == "NAO" and r.get(campo) not in (False, 0):
+                continue
+            if filtro == "INCONCLUSIVO" and r.get(campo) is not None:
+                continue
+
         if termo:
             blob = " ".join(
                 str(r.get(k) or "")
@@ -495,8 +553,11 @@ def _filtrar_registros(
                     "razao_social_destinatario",
                     "cpf_motorista",
                     "nome_motorista",
+                    "nome_funcionario",
                     "chave_acesso",
                     "descricao_resumida",
+                    "local_entrega",
+                    "categoria",
                     "alertas_auditoria",
                 )
             ).lower()
@@ -522,6 +583,15 @@ def exportar_job_filtrado(job_id: str):
         busca=request.args.get("busca", ""),
         cnpj_vendedor=request.args.get("cnpj_vendedor", ""),
         cnpj_comprador=request.args.get("cnpj_comprador", ""),
+        categoria=request.args.get("categoria", "TODOS"),
+        nome_funcionario=request.args.get("nome_funcionario", ""),
+        razao_social_emitente=request.args.get("razao_social_emitente", ""),
+        local_entrega=request.args.get("local_entrega", ""),
+        carimbo_detectado=request.args.get("carimbo_detectado", "TODOS"),
+        assinatura_detectada=request.args.get("assinatura_detectada", "TODOS"),
+        comprovante_pagamento_detectado=request.args.get(
+            "comprovante_pagamento_detectado", "TODOS"
+        ),
     )
     if not filtrados:
         return jsonify({"erro": "Nenhuma nota corresponde aos filtros atuais."}), 400
@@ -538,11 +608,23 @@ def consultar_banco_notas():
     busca = request.args.get("busca", "")
     cnpj_vendedor = request.args.get("cnpj_vendedor", "")
     cnpj_comprador = request.args.get("cnpj_comprador", "")
+    filtros = {
+        "categoria": request.args.get("categoria", "TODOS"),
+        "nome_funcionario": request.args.get("nome_funcionario", ""),
+        "razao_social_emitente": request.args.get("razao_social_emitente", ""),
+        "local_entrega": request.args.get("local_entrega", ""),
+        "carimbo_detectado": request.args.get("carimbo_detectado", "TODOS"),
+        "assinatura_detectada": request.args.get("assinatura_detectada", "TODOS"),
+        "comprovante_pagamento_detectado": request.args.get(
+            "comprovante_pagamento_detectado", "TODOS"
+        ),
+    }
     notas = db.listar_notas_db(
         status=status,
         busca=busca,
         cnpj_vendedor=cnpj_vendedor,
         cnpj_comprador=cnpj_comprador,
+        **filtros,
         limite=500,
     )
     resumo = db.contar_resumo_db(
@@ -550,6 +632,7 @@ def consultar_banco_notas():
         busca=busca,
         cnpj_vendedor=cnpj_vendedor,
         cnpj_comprador=cnpj_comprador,
+        **filtros,
     )
     cnpjs = db.listar_cnpjs_distintos_db()
     return jsonify({"notas": notas, "resumo": resumo, "cnpjs": cnpjs})
@@ -561,11 +644,23 @@ def exportar_banco_excel():
     busca = request.args.get("busca", "")
     cnpj_vendedor = request.args.get("cnpj_vendedor", "")
     cnpj_comprador = request.args.get("cnpj_comprador", "")
+    filtros = {
+        "categoria": request.args.get("categoria", "TODOS"),
+        "nome_funcionario": request.args.get("nome_funcionario", ""),
+        "razao_social_emitente": request.args.get("razao_social_emitente", ""),
+        "local_entrega": request.args.get("local_entrega", ""),
+        "carimbo_detectado": request.args.get("carimbo_detectado", "TODOS"),
+        "assinatura_detectada": request.args.get("assinatura_detectada", "TODOS"),
+        "comprovante_pagamento_detectado": request.args.get(
+            "comprovante_pagamento_detectado", "TODOS"
+        ),
+    }
     notas = db.listar_notas_db(
         status=status,
         busca=busca,
         cnpj_vendedor=cnpj_vendedor,
         cnpj_comprador=cnpj_comprador,
+        **filtros,
         limite=5000,
     )
     if not notas:
@@ -574,6 +669,27 @@ def exportar_banco_excel():
     destino = pn.PASTA_SAIDA / nome
     pn.gerar_excel(notas, destino)
     return send_file(destino, as_attachment=True, download_name=nome)
+
+
+@app.route("/api/modelos-carimbo", methods=["POST"])
+def carregar_modelo_carimbo():
+    arquivos = request.files.getlist("modelos")
+    validos = [
+        arquivo for arquivo in arquivos
+        if arquivo and arquivo.filename
+        and Path(arquivo.filename).suffix.lower() in EXTENSOES_MODELO_CARIMBO
+    ]
+    rejeitados = [
+        arquivo.filename for arquivo in arquivos
+        if arquivo and arquivo.filename
+        and Path(arquivo.filename).suffix.lower() not in EXTENSOES_MODELO_CARIMBO
+    ]
+    if not validos:
+        return jsonify({"erro": "Envie imagens PNG, JPG, JPEG ou WEBP dos carimbos.", "rejeitados": rejeitados}), 400
+
+    PASTA_MODELOS_CARIMBO.mkdir(parents=True, exist_ok=True)
+    salvos = [salvar_upload_unico(arquivo, PASTA_MODELOS_CARIMBO).name for arquivo in validos]
+    return jsonify({"modelos_carimbo": salvos, "rejeitados": rejeitados})
 
 
 @app.route("/api/arquivo/<job_id>/<int:idx>", methods=["GET"])

@@ -7,8 +7,10 @@ import re
 import shutil
 import threading
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -70,6 +72,7 @@ PAGINAS_DIRETO_MAX = 10
 PAGINAS_POR_BLOCO = 8
 SOBREPOSICAO_PAGINAS = 1
 TIMEOUT_HTTP_MS = 40_000
+CNPJ_INSTITUTO_MARIA_SCHMITT = "28750530007336"
 
 
 def criar_cliente_gemini(api_key: Optional[str] = None) -> genai.Client:
@@ -115,6 +118,9 @@ class NotaFiscalSchema(BaseModel):
         None,
         description="Nome completo ou parcial do motorista, condutor ou portador, se houver",
     )
+    nome_funcionario: Optional[str] = Field(
+        None, description="Nome do servidor público ou funcionário responsável pela despesa"
+    )
     cnpj_empresa: Optional[str] = Field(
         None, description="Somente os 14 dígitos do CNPJ da empresa emitente/fornecedor"
     )
@@ -123,6 +129,9 @@ class NotaFiscalSchema(BaseModel):
     )
     municipio_empresa: Optional[str] = Field(
         None, description="Município e UF da empresa emitente (ex: Garopaba - SC)"
+    )
+    local_entrega: Optional[str] = Field(
+        None, description="Endereço ou local de entrega indicado na nota fiscal"
     )
     cnpj_cpf_destinatario: Optional[str] = Field(
         None, description="Somente dígitos do CNPJ/CPF do destinatário"
@@ -134,13 +143,26 @@ class NotaFiscalSchema(BaseModel):
         None, description="Resumo objetivo dos produtos ou serviços"
     )
     valor_total: Optional[float] = Field(
-        None, description="Valor total da nota em float usando ponto decimal"
+        None,
+        description=(
+            "Valor total deste documento (nota fiscal, boleto ou comprovante) em float "
+            "usando ponto decimal"
+        ),
     )
     valor_iss_icms: Optional[float] = Field(
         None, description="Valor principal de imposto destacado (ISS ou ICMS), se houver"
     )
     chave_acesso: Optional[str] = Field(
         None, description="44 dígitos (ou 50 na NFS-e nacional) da chave de acesso, se presente"
+    )
+    carimbo_detectado: Optional[bool] = Field(
+        None, description="Se há carimbo visual no documento; null se não for possível confirmar"
+    )
+    assinatura_detectada: Optional[bool] = Field(
+        None, description="Se há assinatura manuscrita ou digital visível; null se inconclusivo"
+    )
+    carimbo_modelo_correspondente: Optional[bool] = Field(
+        None, description="Se o carimbo visível corresponde às imagens de referência fornecidas"
     )
 
 
@@ -150,7 +172,10 @@ class ExtracaoDocumentoSchema(BaseModel):
     )
     notas: list[NotaFiscalSchema] = Field(
         default_factory=list,
-        description="Lista com TODAS as notas fiscais, cupons ou recibos encontrados em todas as páginas",
+        description=(
+            "Documentos identificados. Inclua também boletos e comprovantes de pagamento "
+            "como itens separados para que sejam conciliados por valor com a nota fiscal."
+        ),
     )
 
 
@@ -323,6 +348,10 @@ def normalizar_registro(dados: dict) -> dict:
         out["nome_motorista"] = str(out["nome_motorista"]).strip()
     if out.get("municipio_empresa"):
         out["municipio_empresa"] = str(out["municipio_empresa"]).strip()
+    if out.get("nome_funcionario"):
+        out["nome_funcionario"] = str(out["nome_funcionario"]).strip()
+    if out.get("local_entrega"):
+        out["local_entrega"] = str(out["local_entrega"]).strip()
 
     out["valor_total"] = normalizar_numero_float(out.get("valor_total"))
     out["valor_iss_icms"] = normalizar_numero_float(out.get("valor_iss_icms"))
@@ -355,6 +384,205 @@ def normalizar_registro(dados: dict) -> dict:
         out["paginas_ref"] = _formatar_paginas_ref(p_ini, p_fim)
 
     return out
+
+
+def _endereco_e_rua_marques_guimaraes(endereco: Optional[str]) -> bool:
+    texto = unicodedata.normalize("NFKD", str(endereco or ""))
+    texto = texto.encode("ascii", "ignore").decode("ascii").casefold()
+    texto = re.sub(r"[^a-z0-9]+", " ", texto).strip()
+    return bool(re.search(r"\b(?:rua|r)\s+marques\s+guimaraes\b", texto))
+
+
+def _normalizar_tipo_documento(registro: dict) -> str:
+    tipo = unicodedata.normalize("NFKD", str(registro.get("tipo_documento") or ""))
+    tipo = tipo.encode("ascii", "ignore").decode("ascii").casefold()
+    return re.sub(r"\s+", " ", tipo).strip()
+
+
+def _tipo_documento_apoio(registro: dict) -> Optional[str]:
+    tipo = _normalizar_tipo_documento(registro)
+
+    if "boleto" in tipo or "ficha de compensacao" in tipo or "linha digitavel" in tipo:
+        return "boleto"
+    if (
+        "comprovante" in tipo
+        or "recibo de pagamento" in tipo
+        or "pagamento pix" in tipo
+        or "transferencia bancaria" in tipo
+        or "transacao bancaria" in tipo
+        or re.search(r"\b(pix|ted|doc)\b", tipo)
+    ):
+        return "comprovante_pagamento"
+    return None
+
+
+def _eh_nota_fiscal(registro: dict) -> bool:
+    tipo = _normalizar_tipo_documento(registro)
+    if any(
+        identificador in tipo
+        for identificador in ("nota fiscal", "nf-e", "nfe", "nfs-e", "nfce", "nfc-e", "cupom fiscal")
+    ):
+        return True
+    chave = limpar_digitos(registro.get("chave_acesso"))
+    cnpj = limpar_digitos(registro.get("cnpj_empresa") or registro.get("cnpj_emitente"))
+    return bool(chave) or (bool(cnpj) and bool(registro.get("numero_nota")))
+
+
+def _eh_recibo_generico(registro: dict) -> bool:
+    tipo = _normalizar_tipo_documento(registro)
+    return (
+        tipo.startswith("recibo")
+        and "recibo de pagamento" not in tipo
+        and "recibo de despesa" not in tipo
+        and "recibo fiscal" not in tipo
+    )
+
+
+def _valores_monetarios_iguais(valor_a: Any, valor_b: Any) -> Optional[bool]:
+    numero_a = normalizar_numero_float(valor_a)
+    numero_b = normalizar_numero_float(valor_b)
+    if numero_a is None or numero_b is None:
+        return None
+    centavo = Decimal("0.01")
+    try:
+        decimal_a = Decimal(str(numero_a)).quantize(centavo, rounding=ROUND_HALF_UP)
+        decimal_b = Decimal(str(numero_b)).quantize(centavo, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        return None
+    return decimal_a == decimal_b
+
+
+def _adicionar_alerta_registro(registro: dict, mensagem: str) -> None:
+    alertas = str(registro.get("alertas_auditoria") or "")
+    if mensagem not in alertas:
+        registro["alertas_auditoria"] = f"{alertas}; {mensagem}" if alertas else mensagem
+    if registro.get("status") != "ERRO":
+        registro["status"] = "REVISAR"
+
+
+def consolidar_documentos_pagamento(registros: list[dict]) -> list[dict]:
+    """Vincula boletos e comprovantes às notas sem somar documentos de apoio como despesas."""
+    despesas: list[dict] = []
+    documentos_apoio: list[tuple[str, dict]] = []
+    recibos_genericos: list[dict] = []
+    for registro in registros:
+        tipo_apoio = _tipo_documento_apoio(registro)
+        if tipo_apoio:
+            documentos_apoio.append((tipo_apoio, registro))
+        elif _eh_recibo_generico(registro):
+            recibos_genericos.append(registro)
+        else:
+            despesas.append(registro)
+
+    tem_nota_fiscal = any(_eh_nota_fiscal(registro) for registro in despesas)
+    for recibo in recibos_genericos:
+        if tem_nota_fiscal:
+            documentos_apoio.append(("comprovante_pagamento", recibo))
+        else:
+            despesas.append(recibo)
+
+    campos = {
+        "comprovante_pagamento": (
+            "comprovante_pagamento_detectado",
+            "valor_comprovante_pagamento",
+            "comprovante_valor_compativel",
+        ),
+        "boleto": ("boleto_detectado", "valor_boleto", "boleto_valor_compativel"),
+    }
+    for registro in despesas:
+        for campo_detectado, campo_valor, campo_compativel in campos.values():
+            registro.setdefault(campo_detectado, False)
+            registro.setdefault(campo_valor, None)
+            registro.setdefault(campo_compativel, None)
+
+    vinculados: dict[int, dict[str, list[dict]]] = {
+        id(registro): {"comprovante_pagamento": [], "boleto": []}
+        for registro in despesas
+    }
+    inconclusivos: dict[int, set[str]] = {id(registro): set() for registro in despesas}
+
+    for tipo_apoio, documento in documentos_apoio:
+        valor_apoio = normalizar_numero_float(documento.get("valor_total"))
+        correspondencias = [
+            registro
+            for registro in despesas
+            if _valores_monetarios_iguais(registro.get("valor_total"), valor_apoio) is True
+        ]
+        if len(correspondencias) == 1:
+            destino = correspondencias[0]
+            vinculados[id(destino)][tipo_apoio].append(documento)
+        elif len(despesas) == 1:
+            vinculados[id(despesas[0])][tipo_apoio].append(documento)
+        else:
+            candidatos = correspondencias if correspondencias else despesas
+            for candidato in candidatos:
+                inconclusivos[id(candidato)].add(tipo_apoio)
+
+    for registro in despesas:
+        docs_vinculados = vinculados[id(registro)]
+        for tipo_apoio, (campo_detectado, campo_valor, campo_compativel) in campos.items():
+            documentos = docs_vinculados[tipo_apoio]
+            if documentos:
+                valores = [normalizar_numero_float(doc.get("valor_total")) for doc in documentos]
+                valor_apoio = (
+                    round(sum(valor for valor in valores if valor is not None), 2)
+                    if all(valor is not None for valor in valores)
+                    else None
+                )
+                registro[campo_detectado] = True
+                registro[campo_valor] = valor_apoio
+                compativel = _valores_monetarios_iguais(
+                    registro.get("valor_total"), valor_apoio
+                )
+                registro[campo_compativel] = compativel
+                if compativel is False:
+                    rotulo = "Comprovante de pagamento" if tipo_apoio == "comprovante_pagamento" else "Boleto"
+                    _adicionar_alerta_registro(
+                        registro,
+                        f"Valor do {rotulo.lower()} diverge do valor da nota",
+                    )
+                elif compativel is None:
+                    rotulo = "comprovante de pagamento" if tipo_apoio == "comprovante_pagamento" else "boleto"
+                    _adicionar_alerta_registro(
+                        registro,
+                        f"Não foi possível comparar o valor do {rotulo} com o da nota",
+                    )
+            if tipo_apoio in inconclusivos[id(registro)]:
+                if not documentos:
+                    registro[campo_detectado] = None
+                rotulo = "Comprovante de pagamento" if tipo_apoio == "comprovante_pagamento" else "Boleto"
+                _adicionar_alerta_registro(
+                    registro,
+                    f"{rotulo} encontrado, mas não associado a uma nota de forma única pelo valor",
+                )
+
+    if not despesas and documentos_apoio:
+        for tipo_apoio, documento in documentos_apoio:
+            registro_apoio = dict(documento)
+            valor_apoio = normalizar_numero_float(registro_apoio.get("valor_total"))
+            registro_apoio["valor_total"] = None
+            if tipo_apoio == "comprovante_pagamento":
+                registro_apoio["comprovante_pagamento_detectado"] = True
+                registro_apoio["valor_comprovante_pagamento"] = valor_apoio
+                registro_apoio["comprovante_valor_compativel"] = None
+                registro_apoio["boleto_detectado"] = False
+                registro_apoio["valor_boleto"] = None
+                registro_apoio["boleto_valor_compativel"] = None
+            else:
+                registro_apoio["comprovante_pagamento_detectado"] = False
+                registro_apoio["valor_comprovante_pagamento"] = None
+                registro_apoio["comprovante_valor_compativel"] = None
+                registro_apoio["boleto_detectado"] = True
+                registro_apoio["valor_boleto"] = valor_apoio
+                registro_apoio["boleto_valor_compativel"] = None
+            registro_apoio["status"] = "REVISAR"
+            _adicionar_alerta_registro(
+                registro_apoio,
+                "Documento de apoio sem nota fiscal correspondente; valor não somado ao total",
+            )
+            despesas.append(registro_apoio)
+
+    return despesas
 
 
 def auditar_dados(dados: dict) -> tuple[str, str]:
@@ -398,6 +626,39 @@ def auditar_dados(dados: dict) -> tuple[str, str]:
             alertas.append("CPF destinatário inválido")
         elif len(dest_dig) not in (11, 14):
             alertas.append("CNPJ/CPF destinatário com tamanho inválido")
+
+    categoria = dados.get("categoria")
+    if categoria == "comissao":
+        if dest_dig != CNPJ_INSTITUTO_MARIA_SCHMITT:
+            alertas.append(
+                "Destinatário não confirmado como Instituto Maria Schmitt "
+                "(CNPJ 28.750.530/0073-36)"
+            )
+        nome_destinatario = unicodedata.normalize(
+            "NFKD", str(dados.get("razao_social_destinatario") or "")
+        ).encode("ascii", "ignore").decode("ascii").casefold()
+        if "instituto maria schmitt" not in nome_destinatario:
+            alertas.append("Razão social do destinatário não confirmada como Instituto Maria Schmitt")
+        if not _endereco_e_rua_marques_guimaraes(dados.get("local_entrega")):
+            alertas.append("Endereço de entrega não confirmado como Rua Marques Guimarães")
+    elif categoria in ("adiantamento", "diarias") and not dados.get("nome_funcionario"):
+        alertas.append("Nome do funcionário/servidor não identificado")
+
+    if dados.get("carimbo_detectado") is not True:
+        alertas.append(
+            "Carimbo não identificado" if dados.get("carimbo_detectado") is False
+            else "Presença de carimbo inconclusiva"
+        )
+    if dados.get("assinatura_detectada") is not True:
+        alertas.append(
+            "Assinatura não identificada" if dados.get("assinatura_detectada") is False
+            else "Presença de assinatura inconclusiva"
+        )
+    status_carimbo_modelo = dados.get("status_carimbo_modelo")
+    if status_carimbo_modelo == "DIFERENTE":
+        alertas.append("Carimbo divergente dos modelos cadastrados")
+    elif status_carimbo_modelo == "INCONCLUSIVO":
+        alertas.append("Correspondência do carimbo com os modelos inconclusiva")
 
     chave_dig = limpar_digitos(dados.get("chave_acesso"))
     if chave_dig:
@@ -643,7 +904,7 @@ def _extrair_texto_puro_paginas(paginas: list[Any]) -> Optional[str]:
 
 def _gerar_blocos_pdf(caminho: Path) -> list[tuple[Optional[bytes], Optional[str], int, int]]:
     """
-    Divide PDFs extensos (> PAGINAS_DIRETO_MAX) em blocos e usa fast-path de texto para PDFs digitais puros.
+    Divide PDFs extensos em blocos e preserva as páginas visuais junto com o texto extraído, quando houver.
     Retorna lista de (bytes_pdf, texto_puro, pagina_inicial_real, total_paginas_pdf).
     """
     conteudo_bruto = caminho.read_bytes()
@@ -655,9 +916,7 @@ def _gerar_blocos_pdf(caminho: Path) -> list[tuple[Optional[bytes], Optional[str
 
     if total_paginas <= PAGINAS_DIRETO_MAX:
         texto_puro = _extrair_texto_puro_paginas(list(reader.pages))
-        if texto_puro:
-            return [(None, texto_puro, 1, total_paginas)]
-        return [(conteudo_bruto, None, 1, total_paginas)]
+        return [(conteudo_bruto, texto_puro, 1, total_paginas)]
 
     blocos: list[tuple[Optional[bytes], Optional[str], int, int]] = []
     passo = max(1, PAGINAS_POR_BLOCO - SOBREPOSICAO_PAGINAS)
@@ -666,15 +925,12 @@ def _gerar_blocos_pdf(caminho: Path) -> list[tuple[Optional[bytes], Optional[str
         fim = min(inicio + PAGINAS_POR_BLOCO, total_paginas)
         sub_paginas = [reader.pages[idx] for idx in range(inicio, fim)]
         texto_puro = _extrair_texto_puro_paginas(sub_paginas)
-        if texto_puro:
-            blocos.append((None, texto_puro, inicio + 1, total_paginas))
-        else:
-            writer = PdfWriter()
-            for pg in sub_paginas:
-                writer.add_page(pg)
-            buf = io.BytesIO()
-            writer.write(buf)
-            blocos.append((buf.getvalue(), None, inicio + 1, total_paginas))
+        writer = PdfWriter()
+        for pg in sub_paginas:
+            writer.add_page(pg)
+        buf = io.BytesIO()
+        writer.write(buf)
+        blocos.append((buf.getvalue(), texto_puro, inicio + 1, total_paginas))
         if fim >= total_paginas:
             break
         inicio += passo
@@ -690,6 +946,7 @@ def _chamar_gemini_parte(
     prompt: str,
     controlador: ControladorModelos,
     nome_log: str,
+    modelos_carimbo: Optional[list[tuple[bytes, str]]] = None,
 ) -> tuple[list[dict], str]:
     ultimo_erro = None
     modelos_tentados: set[str] = set()
@@ -709,6 +966,8 @@ def _chamar_gemini_parte(
             if texto_puro is not None:
                 conteudos_req: list[Any] = [f"{prompt}\n\nCONTEÚDO EXTRAÍDO DO PDF:\n{texto_puro}"]
             else:
+                conteudos_req = []
+            if conteudo_bytes is not None:
                 assert conteudo_bytes is not None
                 if len(conteudo_bytes) > LIMITE_BYTES_INLINE:
                     uploaded_file = client.files.upload(
@@ -721,6 +980,18 @@ def _chamar_gemini_parte(
                         data=conteudo_bytes, mime_type=mime_type
                     )
                 conteudos_req = [conteudo_parte, prompt]
+                if texto_puro is not None:
+                    conteudos_req = [
+                        conteudo_parte,
+                        f"{prompt}\n\nTEXTO EXTRAÍDO DO PDF:\n{texto_puro}",
+                    ]
+            elif texto_puro is not None:
+                conteudos_req[0] = f"{prompt}\n\nCONTEÚDO EXTRAÍDO DO PDF:\n{texto_puro}"
+
+            for imagem_modelo, mime_modelo in modelos_carimbo or []:
+                conteudos_req.append(
+                    types.Part.from_bytes(data=imagem_modelo, mime_type=mime_modelo)
+                )
 
             cfg_kwargs: dict[str, Any] = {
                 "response_mime_type": "application/json",
@@ -792,6 +1063,7 @@ def _deduplicar_notas_blocos(notas: list[dict]) -> list[dict]:
 
     for nota in notas:
         bloco_idx = nota.get("_bloco_idx")
+        papel_documento = _tipo_documento_apoio(nota) or "despesa"
         chave = limpar_digitos(nota.get("chave_acesso"))
         cnpj = limpar_digitos(nota.get("cnpj_empresa"))
         num = str(nota.get("numero_nota") or "").strip().lstrip("0")
@@ -799,12 +1071,13 @@ def _deduplicar_notas_blocos(notas: list[dict]) -> list[dict]:
         data_s = str(nota.get("data_emissao") or "").strip()
 
         if chave and len(chave) >= 20:
-            assinatura: tuple = ("chave", chave)
+            assinatura: tuple = ("chave", papel_documento, chave)
         elif cnpj and num:
-            assinatura = ("nota", cnpj, num, val)
+            assinatura = ("nota", papel_documento, cnpj, num, val)
         else:
             assinatura = (
                 "pagina",
+                papel_documento,
                 nota.get("pagina_inicial"),
                 num,
                 val,
@@ -814,7 +1087,14 @@ def _deduplicar_notas_blocos(notas: list[dict]) -> list[dict]:
 
         chave_sobreposicao = None
         if nota.get("pagina_inicial") is not None and cnpj and val is not None:
-            chave_sobreposicao = ("overlap", nota.get("pagina_inicial"), cnpj, val, data_s)
+            chave_sobreposicao = (
+                "overlap",
+                papel_documento,
+                nota.get("pagina_inicial"),
+                cnpj,
+                val,
+                data_s,
+            )
 
         idx_existente = vistas.get(assinatura)
         if idx_existente is None and chave_sobreposicao in vistas_sobreposicao:
@@ -843,6 +1123,8 @@ def processar_arquivo(
     caminho: Path,
     modelo: str = MODELO_GEMINI,
     controlador: Optional[ControladorModelos] = None,
+    categoria: Optional[str] = None,
+    modelos_carimbo: Optional[list[Path]] = None,
 ) -> list[dict]:
     ext = caminho.suffix.lower()
     if ext not in EXTENSOES_SUPORTADAS:
@@ -861,6 +1143,14 @@ def processar_arquivo(
     mime_type = EXTENSOES_SUPORTADAS[ext]
 
     try:
+        imagens_modelo = [
+            (
+                p.read_bytes(),
+                EXTENSOES_SUPORTADAS[p.suffix.lower()],
+            )
+            for p in (modelos_carimbo or [])
+            if p.is_file() and p.suffix.lower() in EXTENSOES_SUPORTADAS
+        ]
         if ext == ".pdf":
             blocos = _gerar_blocos_pdf(caminho)
         else:
@@ -880,18 +1170,36 @@ def processar_arquivo(
         for idx_bloco, (bloco_bytes, texto_puro, pag_offset, total_pags) in enumerate(blocos, start=1):
             prompt = (
                 "Analise TODAS as páginas deste arquivo fiscal brasileiro, da página 1 até a última página enviada. "
-                "Se o documento contiver múltiplas notas fiscais, cupons, recibos ou comprovantes "
-                "(seja em páginas diferentes ou vários na mesma página), crie UM item na lista `notas` para CADA documento encontrado.\n"
+                "Crie um item na lista `notas` para cada documento físico identificado, inclusive boletos "
+                "e comprovantes de pagamento, usando `tipo_documento` para classificá-los claramente. "
+                "Esses itens de apoio serão conciliados com a nota pelo código; não trate boleto ou "
+                "comprovante como uma despesa/nota fiscal adicional.\n"
                 "Regras obrigatórias:\n"
                 "1) Nunca invente dados; se estiver ilegível ou ausente, retorne null.\n"
                 "2) Informe `pagina_inicial` e `pagina_final` (relativas às páginas deste envio, iniciando em 1).\n"
                 "3) Converta datas para DD/MM/AAAA e extraia `hora_emissao` (HH:MM ou HH:MM:SS) se presente.\n"
-                "4) Em `valor_total` e `valor_iss_icms`, retorne número decimal puro (ex: 1250.50).\n"
+                "4) Em `valor_total`, extraia o valor total da nota, do boleto ou do comprovante "
+                "(conforme o documento); em `valor_iss_icms`, extraia o imposto da nota. Use número "
+                "decimal puro (ex: 1250.50). Não some valores de documentos diferentes.\n"
                 "5) Em `cnpj_empresa` (CNPJ do emitente), `cnpj_cpf_destinatario` e `chave_acesso`, extraia apenas os números.\n"
                 "6) Extraia `municipio_empresa` (Município e UF do emitente).\n"
                 "7) Para `cpf_motorista` e `nome_motorista`: procure por motorista, condutor, portador ou CPF/nome citado nas observações, "
                 "dados adicionais ou rodapé. Se não houver CPF completo de 11 dígitos, extraia o CPF parcial "
-                "(ex: apenas os 4 dígitos visíveis ou trecho mascarado) juntamente com o nome do motorista."
+                "(ex: apenas os 4 dígitos visíveis ou trecho mascarado) juntamente com o nome do motorista.\n"
+                "8) Extraia `nome_funcionario` do servidor/funcionário responsável pela despesa, se constar; "
+                "extraia `local_entrega` do endereço/local de entrega, sem confundir com o município do emitente. "
+                "No fluxo Comissão, procure e copie com precisão o endereço de destino, especialmente a rua.\n"
+                "9) Verifique visualmente a presença de carimbo e assinatura manuscrita ou digital visível. "
+                "Retorne null quando a imagem não permitir conclusão, sem inferir assinatura apenas por nome impresso.\n"
+                "10) Classifique comprovantes bancários, PIX, transferências e recibos de pagamento "
+                "que acompanham uma nota como "
+                "`Comprovante de pagamento`; classifique boletos e fichas de compensação como `Boleto`. "
+                "Mantenha `Nota fiscal`, `Cupom fiscal`, `Recibo fiscal` e `Recibo de despesa` como "
+                "documentos fiscais/da despesa. "
+                "Para documentos de apoio, extraia em `valor_total` o valor pago ou cobrado mostrado no próprio documento.\n"
+                "11) Se imagens de referência de carimbos forem anexadas após o documento, compare o carimbo "
+                "da nota visualmente com essas referências. Retorne null se não houver carimbo ou se a comparação "
+                "não for confiável. As referências não são páginas da nota."
             )
 
             nome_log = f"{caminho.name} [bloco {idx_bloco}/{len(blocos)}]" if len(blocos) > 1 else caminho.name
@@ -903,6 +1211,7 @@ def processar_arquivo(
                 prompt=prompt,
                 controlador=controlador,
                 nome_log=nome_log,
+                modelos_carimbo=imagens_modelo,
             )
 
             for item in itens_brutos:
@@ -928,6 +1237,16 @@ def processar_arquivo(
                     item["pagina_final"] = item["pagina_inicial"]
 
                 reg = normalizar_registro(item)
+                reg["categoria"] = categoria
+                if imagens_modelo:
+                    correspondencia = reg.get("carimbo_modelo_correspondente")
+                    reg["status_carimbo_modelo"] = (
+                        "CORRESPONDENTE" if correspondencia is True
+                        else "DIFERENTE" if correspondencia is False
+                        else "INCONCLUSIVO"
+                    )
+                else:
+                    reg["status_carimbo_modelo"] = "MODELOS_NAO_CONFIGURADOS"
                 status, alertas = auditar_dados(reg)
                 reg["arquivo"] = caminho.name
                 reg["caminho_origem"] = str(caminho)
@@ -948,7 +1267,7 @@ def processar_arquivo(
                     "alertas_auditoria": f"Leitura interrompida em bloco posterior: {exc}",
                 }
             )
-            return _deduplicar_notas_blocos(notas_coletadas)
+            return consolidar_documentos_pagamento(_deduplicar_notas_blocos(notas_coletadas))
         return [
             {
                 "arquivo": caminho.name,
@@ -971,7 +1290,9 @@ def processar_arquivo(
             }
         ]
 
-    return _deduplicar_notas_blocos(notas_coletadas)
+    return consolidar_documentos_pagamento(
+        _deduplicar_notas_blocos(notas_coletadas)
+    )
 
 
 # ==============================================================================
@@ -993,11 +1314,23 @@ def gerar_excel(registros: list[dict], caminho_saida: Path) -> None:
         ("hora_emissao", "Hora"),
         ("cpf_motorista", "CPF Motorista"),
         ("nome_motorista", "Nome Motorista"),
+        ("nome_funcionario", "Nome Funcionário/Servidor"),
         ("cnpj_empresa", "CNPJ Vendedor (Empresa)"),
         ("razao_social_emitente", "Vendedor / Emitente"),
         ("municipio_empresa", "Município Empresa"),
+        ("local_entrega", "Local da Entrega"),
         ("cnpj_cpf_destinatario", "CNPJ/CPF Comprador (Dest.)"),
         ("razao_social_destinatario", "Comprador / Destinatário"),
+        ("categoria", "Categoria"),
+        ("carimbo_detectado", "Carimbo Detectado"),
+        ("assinatura_detectada", "Assinatura Detectada"),
+        ("status_carimbo_modelo", "Correspondência do Carimbo"),
+        ("comprovante_pagamento_detectado", "Comprovante de Pagamento"),
+        ("valor_comprovante_pagamento", "Valor Comprovante (R$)"),
+        ("comprovante_valor_compativel", "Comprovante Confere com Nota"),
+        ("boleto_detectado", "Boleto Detectado"),
+        ("valor_boleto", "Valor Boleto (R$)"),
+        ("boleto_valor_compativel", "Boleto Confere com Nota"),
         ("descricao_resumida", "Descrição / Serviço"),
         ("valor_total", "Valor Total (R$)"),
         ("valor_iss_icms", "ISS / ICMS (R$)"),
@@ -1037,8 +1370,20 @@ def gerar_excel(registros: list[dict], caminho_saida: Path) -> None:
             elif chave == "data_emissao":
                 dt = parse_data_br(val)
                 val = dt if dt is not None else val
-            elif chave in ("valor_total", "valor_iss_icms"):
+            elif chave in (
+                "valor_total",
+                "valor_iss_icms",
+                "valor_comprovante_pagamento",
+                "valor_boleto",
+            ):
                 val = normalizar_numero_float(val)
+            elif chave in (
+                "comprovante_pagamento_detectado",
+                "comprovante_valor_compativel",
+                "boleto_detectado",
+                "boleto_valor_compativel",
+            ):
+                val = "Sim" if val is True else "Não" if val is False else "Inconclusivo"
             linha_valores.append(val)
 
         ws.append(linha_valores)
@@ -1062,7 +1407,12 @@ def gerar_excel(registros: list[dict], caminho_saida: Path) -> None:
                 else:
                     cell.fill = err_fill
 
-            elif chave in ("valor_total", "valor_iss_icms"):
+            elif chave in (
+                "valor_total",
+                "valor_iss_icms",
+                "valor_comprovante_pagamento",
+                "valor_boleto",
+            ):
                 cell.number_format = "#,##0.00"
                 cell.alignment = Alignment(horizontal="right", vertical="center")
 
@@ -1170,6 +1520,8 @@ def processar_lote(
     pasta_erros: Path = PASTA_ERROS,
     pasta_saida: Path = PASTA_SAIDA,
     progress_cb: Optional[Callable[[int, int, list[dict]], None]] = None,
+    categoria: Optional[str] = None,
+    modelos_carimbo: Optional[list[Path]] = None,
 ) -> tuple[list[dict], Path]:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
@@ -1192,11 +1544,21 @@ def processar_lote(
     workers = max(1, min(int(max_workers), len(arquivos)))
     with ThreadPoolExecutor(max_workers=workers) as executor:
         futuros = {
-            executor.submit(processar_arquivo, client, arq, modelo, controlador): arq
+            executor.submit(
+                processar_arquivo,
+                client,
+                arq,
+                modelo,
+                controlador,
+                categoria,
+                modelos_carimbo,
+            ): arq
             for arq in arquivos
         }
         for i, futuro in enumerate(as_completed(futuros), start=1):
             itens = futuro.result()
+            for item in itens:
+                item.setdefault("categoria", categoria)
             resultados.extend(itens)
             logger.info(
                 f"[{i}/{len(arquivos)}] {futuros[futuro].name} -> {len(itens)} nota(s) extraída(s)"

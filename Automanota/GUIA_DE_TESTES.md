@@ -28,7 +28,9 @@ O servidor iniciará em `http://127.0.0.1:5000` e abrirá o navegador automatica
 
 ### O que verificar ao abrir a página:
 - No canto superior direito, o indicador deve mostrar **verde**: `API pronta (gemini-3.5-flash-lite)`.
-- Ao lado do título **1. Enviar ou selecionar notas fiscais**, deve aparecer o seletor de lote (`Testar 5 notas`, `Processar 15 notas`, etc.) e o botão **`Processar pasta entrada_notas (67)`**.
+- Ao lado do título **1. Escolha o tipo de prestação de contas**, deve aparecer o seletor de lote (`Testar 5 notas`, `Processar 15 notas`, etc.) e o botão **`Processar pasta entrada_notas (67)`**.
+- Antes do envio, selecione **Comissão**, **Adiantamento** ou **Diárias**. A categoria é salva com cada registro.
+- Para comparar carimbos, envie imagens de referência (PNG/JPG/JPEG/WEBP) em **Modelos de carimbo**. A IA também identifica assinatura visível; resultados inconclusivos permanecem para revisão humana.
 
 ---
 
@@ -53,18 +55,22 @@ Para testar rapidamente gastando poucos créditos de API e **sem tirar seus arqu
 Quando o processamento terminar, aparecerá a seção **2. Resultado da Auditoria e Exportação**:
 
 1. **Indicadores (KPIs)**: confira `Total`, `Status OK`, `Para Revisão`, `Com Erro`, `Soma Total` e `ISS / ICMS`.
-2. **Filtros por CNPJ Vendedor, CNPJ Comprador e Busca**:
+2. **Filtros fiscais e de prestação de contas**:
    - Clique nos botões **`Todas`**, **`OK`**, **`Revisar`**, **`Erro`** para filtrar por status.
    - Use **`Filtrar CNPJ Vendedor...`** (emitente) e **`Filtrar CNPJ/CPF Comprador...`** (destinatário), digitando com ou sem pontuação ou escolhendo uma das sugestões da lista.
-   - Use a busca geral para procurar por CPF/nome do motorista, município da empresa, chave ou arquivo.
+   - Também é possível filtrar por categoria, razão social do emissor, nome do funcionário/servidor, local de entrega e presença de carimbo/assinatura.
+   - Use **`Comprovante: sim/não/inconclusivo`** para localizar notas com comprovante de pagamento. A tabela mostra também o valor do comprovante e do boleto e informa se cada valor confere com a nota.
+   - Em PDFs com nota, boleto e comprovante, confira se a planilha mantém uma única linha/valor de despesa. Se o valor divergir ou a associação não for única, o registro deve ficar para revisão.
+   - No fluxo **Comissão**, o destinatário é comparado com `28.750.530/0073-36` e o endereço de entrega deve conter **Rua Marques Guimarães** (aceita abreviação `R.` e variações de acento/maiúsculas). Endereço ausente ou diferente gera `REVISAR`. O CNPJ foi confirmado, mas não passa na validação padrão dos dígitos verificadores e continuará gerando alerta de revisão.
+   - Use a busca geral para procurar por CPF/nome do motorista, funcionário, município da empresa, chave ou arquivo.
    - Quando algum filtro estiver ativo, aparece o botão **`Baixar Filtradas (.xlsx)`** para exportar somente as notas filtradas.
 3. **Banco Local (`saida/notas.db`)**:
-   - Todas as notas extraídas (incluindo múltiplas notas de um mesmo PDF) são gravadas automaticamente em `saida/notas.db`.
-   - Clique em **`Banco Local`** no topo para consultar, filtrar por CNPJ Vendedor/Comprador e exportar o histórico acumulado.
+   - As notas extraídas (incluindo múltiplas notas de um mesmo PDF) são gravadas automaticamente em `saida/notas.db`; boletos e comprovantes são vinculados às notas e não somados como despesas adicionais.
+   - Clique em **`Banco Local`** no topo para consultar, filtrar por categoria, CNPJ/razão social do emissor, funcionário, local de entrega, carimbo ou assinatura e exportar o histórico acumulado.
 4. **Reprocessar falhas**: se alguma nota ainda falhar por oscilação da API (`ERRO`), clique no botão **`Reprocessar somente ERRO`** no topo dos resultados para tentar novamente apenas as que falharam, sem gastar cota nas que já deram `OK`.
 5. **Inspeção e Correção Lado a Lado**:
    - Clique em qualquer linha da tabela (de preferência uma com status `REVISAR`).
-   - Será aberta uma janela com o **PDF (já na página daquela nota) ou imagem original à esquerda** e os **campos extraídos à direita** (`CPF Motorista`, `Nome do Motorista`, `CNPJ Empresa`, `Município Empresa`, `Data`, `Hora`, `Valor`, `Chave`, etc.).
+   - Será aberta uma janela com o **PDF (já na página daquela nota) ou imagem original à esquerda** e os **campos extraídos à direita** (`Nome do Funcionário`, `Local da Entrega`, `Carimbo`, `Assinatura`, além dos campos fiscais).
    - Corrija algum campo (ex.: `Número da Nota` ou `Data Emissão`) e clique em **`Salvar e Reauditar`**.
    - Verifique se o status da nota é recalculado (ex.: mudando de `REVISAR` para `OK`) e se a tabela/totais atualizam automaticamente.
 
