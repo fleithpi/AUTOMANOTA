@@ -493,18 +493,29 @@ class AuditoriaDocumentoTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as pasta:
             caminho = Path(pasta) / "gasto.png"
+            referencia_carimbo = Path(pasta) / "carimbo.png"
             caminho.write_bytes(b"imagem de teste")
-            with patch.object(pn, "_chamar_gemini_parte", return_value=([nota, recibo], "teste")):
+            referencia_carimbo.write_bytes(b"imagem de referencia")
+            with patch.object(
+                pn, "_chamar_gemini_parte", return_value=([nota, recibo], "teste")
+            ) as chamar_gemini:
                 registros = pn.processar_arquivo(
                     client=None,
                     caminho=caminho,
                     modelo="teste",
                     categoria="diarias",
+                    modelos_carimbo=[referencia_carimbo],
                 )
 
         self.assertEqual(len(registros), 1)
         self.assertEqual(registros[0]["valor_total"], 100.00)
         self.assertTrue(registros[0]["comprovante_pagamento_detectado"])
+        kwargs = chamar_gemini.call_args.kwargs
+        self.assertIn("cpf_motorista", kwargs["prompt"])
+        self.assertIn("nome_motorista", kwargs["prompt"])
+        self.assertNotIn("carimbo", kwargs["prompt"].casefold())
+        self.assertNotIn("assinatura", kwargs["prompt"].casefold())
+        self.assertEqual(kwargs["modelos_carimbo"], [])
 
     def test_pdf_longo_gera_blocos_maiores_sob_demanda_e_atualiza_progresso(self):
         with tempfile.TemporaryDirectory() as pasta:
@@ -705,19 +716,37 @@ class AuditoriaDocumentoTests(unittest.TestCase):
 
         self.assertNotIn("Destinatário não confirmado como Instituto", alertas)
 
-    def test_presenca_visual_inconclusiva_sinaliza_revisao(self):
+    def test_diarias_nao_exige_motorista_nem_verifica_carimbo_ou_assinatura(self):
         registro = {
             "categoria": "diarias",
+            "numero_nota": "001",
+            "data_emissao": "15/12/2026",
+            "valor_total": 100.0,
+            "cnpj_empresa": "11.222.333/0001-81",
             "nome_funcionario": "Ana Souza",
             "carimbo_detectado": None,
             "assinatura_detectada": None,
+            "status_carimbo_modelo": "INCONCLUSIVO",
         }
 
         status, alertas = pn.auditar_dados(registro)
 
-        self.assertEqual(status, "REVISAR")
+        self.assertEqual(status, "OK")
+        self.assertEqual(alertas, "")
+
+    def test_outras_categorias_continuam_verificando_carimbo_e_assinatura(self):
+        registro = {
+            "categoria": "adiantamento",
+            "carimbo_detectado": None,
+            "assinatura_detectada": None,
+            "status_carimbo_modelo": "INCONCLUSIVO",
+        }
+
+        _, alertas = pn.auditar_dados(registro)
+
         self.assertIn("Presença de carimbo inconclusiva", alertas)
         self.assertIn("Presença de assinatura inconclusiva", alertas)
+        self.assertIn("Correspondência do carimbo com os modelos inconclusiva", alertas)
 
     def test_banco_filtra_por_categoria_funcionario_entrega_e_verificacoes(self):
         with tempfile.TemporaryDirectory() as pasta:

@@ -650,21 +650,22 @@ def auditar_dados(
     elif categoria in ("adiantamento", "diarias") and not dados.get("nome_funcionario"):
         alertas.append("Nome do funcionário/servidor não identificado")
 
-    if dados.get("carimbo_detectado") is not True:
-        alertas.append(
-            "Carimbo não identificado" if dados.get("carimbo_detectado") is False
-            else "Presença de carimbo inconclusiva"
-        )
-    if dados.get("assinatura_detectada") is not True:
-        alertas.append(
-            "Assinatura não identificada" if dados.get("assinatura_detectada") is False
-            else "Presença de assinatura inconclusiva"
-        )
-    status_carimbo_modelo = dados.get("status_carimbo_modelo")
-    if status_carimbo_modelo == "DIFERENTE":
-        alertas.append("Carimbo divergente dos modelos cadastrados")
-    elif status_carimbo_modelo == "INCONCLUSIVO":
-        alertas.append("Correspondência do carimbo com os modelos inconclusiva")
+    if categoria != "diarias":
+        if dados.get("carimbo_detectado") is not True:
+            alertas.append(
+                "Carimbo não identificado" if dados.get("carimbo_detectado") is False
+                else "Presença de carimbo inconclusiva"
+            )
+        if dados.get("assinatura_detectada") is not True:
+            alertas.append(
+                "Assinatura não identificada" if dados.get("assinatura_detectada") is False
+                else "Presença de assinatura inconclusiva"
+            )
+        status_carimbo_modelo = dados.get("status_carimbo_modelo")
+        if status_carimbo_modelo == "DIFERENTE":
+            alertas.append("Carimbo divergente dos modelos cadastrados")
+        elif status_carimbo_modelo == "INCONCLUSIVO":
+            alertas.append("Correspondência do carimbo com os modelos inconclusiva")
 
     chave_dig = limpar_digitos(dados.get("chave_acesso"))
     if chave_dig:
@@ -1358,7 +1359,9 @@ def processar_arquivo(
                 EXTENSOES_SUPORTADAS[p.suffix.lower()],
             )
             for p in (modelos_carimbo or [])
-            if p.is_file() and p.suffix.lower() in EXTENSOES_SUPORTADAS
+            if categoria != "diarias"
+            and p.is_file()
+            and p.suffix.lower() in EXTENSOES_SUPORTADAS
         ]
         if ext == ".pdf":
             blocos, total_blocos = _gerar_blocos_pdf(caminho)
@@ -1380,6 +1383,40 @@ def processar_arquivo(
         for idx_bloco, (bloco_bytes, texto_puro, pag_offset, total_pags) in enumerate(blocos, start=1):
             if block_progress_cb:
                 block_progress_cb(caminho.name, idx_bloco, total_blocos)
+            regras_prompt = [
+                "Nunca invente dados; se estiver ilegível ou ausente, retorne null.",
+                "Informe `pagina_inicial` e `pagina_final` (relativas às páginas deste envio, iniciando em 1).",
+                "Converta datas para DD/MM/AAAA e extraia `hora_emissao` (HH:MM ou HH:MM:SS) se presente.",
+                "Em `valor_total`, extraia o valor total da nota, do boleto ou do comprovante "
+                "(conforme o documento); em `valor_iss_icms`, extraia o imposto da nota. Use número "
+                "decimal puro (ex: 1250.50). Não some valores de documentos diferentes.",
+                "Em `cnpj_empresa` (CNPJ do emitente), `cnpj_cpf_destinatario` e `chave_acesso`, extraia apenas os números.",
+                "Extraia `municipio_empresa` (Município e UF do emitente).",
+                "Para `cpf_motorista` e `nome_motorista`: procure por motorista, condutor, portador ou CPF/nome citado nas observações, "
+                "dados adicionais ou rodapé. Se não houver CPF completo de 11 dígitos, extraia o CPF parcial "
+                "(ex: apenas os 4 dígitos visíveis ou trecho mascarado) juntamente com o nome do motorista.",
+                "Extraia `nome_funcionario` do servidor/funcionário responsável pela despesa, se constar; "
+                "extraia `local_entrega` do endereço/local de entrega, sem confundir com o município do emitente. "
+                "No fluxo Comissão, procure e copie com precisão o endereço de destino, especialmente a rua.",
+                "Classifique comprovantes bancários, PIX, transferências e recibos de pagamento "
+                "que acompanham uma nota como "
+                "`Comprovante de pagamento`; classifique boletos e fichas de compensação como `Boleto`. "
+                "Mantenha `Nota fiscal`, `Cupom fiscal`, `Recibo fiscal` e `Recibo de despesa` como "
+                "documentos fiscais/da despesa. "
+                "Para documentos de apoio, extraia em `valor_total` o valor pago ou cobrado mostrado no próprio documento.",
+            ]
+            if categoria != "diarias":
+                regras_prompt.insert(
+                    8,
+                    "Verifique visualmente a presença de carimbo e assinatura manuscrita ou digital visível. "
+                    "Retorne null quando a imagem não permitir conclusão, sem inferir assinatura apenas por nome impresso.",
+                )
+                regras_prompt.append(
+                    "Se imagens de referência de carimbos forem anexadas após o documento, compare o carimbo "
+                    "da nota visualmente com essas referências. Retorne null se não houver carimbo ou se a comparação "
+                    "não for confiável. As referências não são páginas da nota."
+                )
+
             prompt = (
                 "Analise TODAS as páginas deste arquivo fiscal brasileiro, da página 1 até a última página enviada. "
                 "Crie um item na lista `notas` para cada documento físico identificado, inclusive boletos "
@@ -1387,31 +1424,10 @@ def processar_arquivo(
                 "Esses itens de apoio serão conciliados com a nota pelo código; não trate boleto ou "
                 "comprovante como uma despesa/nota fiscal adicional.\n"
                 "Regras obrigatórias:\n"
-                "1) Nunca invente dados; se estiver ilegível ou ausente, retorne null.\n"
-                "2) Informe `pagina_inicial` e `pagina_final` (relativas às páginas deste envio, iniciando em 1).\n"
-                "3) Converta datas para DD/MM/AAAA e extraia `hora_emissao` (HH:MM ou HH:MM:SS) se presente.\n"
-                "4) Em `valor_total`, extraia o valor total da nota, do boleto ou do comprovante "
-                "(conforme o documento); em `valor_iss_icms`, extraia o imposto da nota. Use número "
-                "decimal puro (ex: 1250.50). Não some valores de documentos diferentes.\n"
-                "5) Em `cnpj_empresa` (CNPJ do emitente), `cnpj_cpf_destinatario` e `chave_acesso`, extraia apenas os números.\n"
-                "6) Extraia `municipio_empresa` (Município e UF do emitente).\n"
-                "7) Para `cpf_motorista` e `nome_motorista`: procure por motorista, condutor, portador ou CPF/nome citado nas observações, "
-                "dados adicionais ou rodapé. Se não houver CPF completo de 11 dígitos, extraia o CPF parcial "
-                "(ex: apenas os 4 dígitos visíveis ou trecho mascarado) juntamente com o nome do motorista.\n"
-                "8) Extraia `nome_funcionario` do servidor/funcionário responsável pela despesa, se constar; "
-                "extraia `local_entrega` do endereço/local de entrega, sem confundir com o município do emitente. "
-                "No fluxo Comissão, procure e copie com precisão o endereço de destino, especialmente a rua.\n"
-                "9) Verifique visualmente a presença de carimbo e assinatura manuscrita ou digital visível. "
-                "Retorne null quando a imagem não permitir conclusão, sem inferir assinatura apenas por nome impresso.\n"
-                "10) Classifique comprovantes bancários, PIX, transferências e recibos de pagamento "
-                "que acompanham uma nota como "
-                "`Comprovante de pagamento`; classifique boletos e fichas de compensação como `Boleto`. "
-                "Mantenha `Nota fiscal`, `Cupom fiscal`, `Recibo fiscal` e `Recibo de despesa` como "
-                "documentos fiscais/da despesa. "
-                "Para documentos de apoio, extraia em `valor_total` o valor pago ou cobrado mostrado no próprio documento.\n"
-                "11) Se imagens de referência de carimbos forem anexadas após o documento, compare o carimbo "
-                "da nota visualmente com essas referências. Retorne null se não houver carimbo ou se a comparação "
-                "não for confiável. As referências não são páginas da nota."
+                + "\n".join(
+                    f"{indice}) {regra}"
+                    for indice, regra in enumerate(regras_prompt, start=1)
+                )
             )
 
             nome_log = (
@@ -1455,7 +1471,12 @@ def processar_arquivo(
                 reg = normalizar_registro(item)
                 _aplicar_associacoes_aprendidas(reg)
                 reg["categoria"] = categoria
-                if imagens_modelo:
+                if categoria == "diarias":
+                    reg["carimbo_detectado"] = None
+                    reg["assinatura_detectada"] = None
+                    reg["carimbo_modelo_correspondente"] = None
+                    reg["status_carimbo_modelo"] = None
+                elif imagens_modelo:
                     correspondencia = reg.get("carimbo_modelo_correspondente")
                     reg["status_carimbo_modelo"] = (
                         "CORRESPONDENTE" if correspondencia is True
